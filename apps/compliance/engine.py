@@ -168,10 +168,6 @@ def check_schedule_violations(
     rather than red blockers. Every violation is still returned regardless
     of severity — the customer wants all labour-law hits shown.
     """
-    if rules is None:
-        rules = DEFAULT_RULES.copy()
-    soft = set(soft_rule_types or ())
-
     schedules = list(
         Schedule.objects
         .filter(schedule_version=schedule_version)
@@ -179,6 +175,36 @@ def check_schedule_violations(
         .exclude(status__in=('cancelled', 'leave'))
         .select_related('employee', 'employee__user', 'shift_template')
     )
+    return violations_for_schedules(
+        schedules, schedule_version, rules, soft_rule_types=soft_rule_types,
+    )
+
+
+def violations_for_schedules(
+    schedules: List[Schedule],
+    schedule_version: ScheduleVersion,
+    rules: Optional[Dict[str, Any]] = None,
+    soft_rule_types: Optional[Iterable[str]] = None,
+    period_start: Optional[date] = None,
+    period_end: Optional[date] = None,
+) -> List[Violation]:
+    """Run every rule over an explicit list of schedule rows.
+
+    `check_schedule_violations` feeds it the rows stored for a version. The
+    replacement-candidate recommender (apps/schedules/replacement.py) feeds it
+    the same rows plus unsaved hypothetical ones ("what if this employee took
+    that shift"), so a recommendation can never disagree with the compliance
+    check the user runs afterwards. Rows only need `.employee`,
+    `.schedule_date`, `.shift_template` and `.expected_hours`.
+
+    `period_start` / `period_end` default to the version's period; pass a wider
+    range when a hypothetical row falls outside it.
+    """
+    if rules is None:
+        rules = DEFAULT_RULES.copy()
+    soft = set(soft_rule_types or ())
+    period_start = period_start or schedule_version.period_start
+    period_end = period_end or schedule_version.period_end
 
     violations: List[Violation] = []
     by_employee: Dict[int, List[Schedule]] = {}
@@ -212,14 +238,14 @@ def check_schedule_violations(
         violations.extend(_check_weekly_rest_days(
             employee, emp_schedules,
             int(rules.get('weekly_rest_days', 2)),
-            schedule_version.period_start, schedule_version.period_end,
+            period_start, period_end,
         ))
         violations.extend(_check_break_minutes(
             employee, emp_schedules, int(rules.get('min_break_minutes', 30))
         ))
 
     # 國定假日出勤（§37/§39）：跨員工一次查表
-    violations.extend(_check_holidays(schedules, schedule_version))
+    violations.extend(_check_holidays(schedules, schedule_version, period_start, period_end))
 
     # 機構公休日（PM#1 排休）：手動排班可排但以 soft 提醒
     violations.extend(_check_org_closed_days(schedules, schedule_version))
@@ -765,6 +791,8 @@ def _check_break_minutes(
 def _check_holidays(
     schedules: List[Schedule],
     schedule_version: ScheduleVersion,
+    period_start: Optional[date] = None,
+    period_end: Optional[date] = None,
 ) -> List[Violation]:
     """§37/§39：國定假日出勤——不違法但工資應加倍，soft 提醒。
 
@@ -776,7 +804,8 @@ def _check_holidays(
     from apps.employees.models import scheduling_prefs_for
     holidays = holiday_names(
         schedule_version.organization,
-        schedule_version.period_start, schedule_version.period_end,
+        period_start or schedule_version.period_start,
+        period_end or schedule_version.period_end,
     )
     if not holidays:
         return []

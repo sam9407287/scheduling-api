@@ -101,7 +101,7 @@ All business logic lives under `apps/`:
 | `organizations` | Organization + Branch hierarchy (all data is org-scoped) |
 | `employees` | Profiles, contracts, certifications, availability/time-slots, **EmployeeTag** (PR1), **EmployeeDataConsent** (PR1), **sensitive attrs** (gender / birth_date / height / weight, PR1) |
 | `shifts` | ShiftTemplate (type catalogue only since 2026-10-31; headcount lives in the per-version shift plan), ShiftRule, ShiftEmployeePriority, **TeamConstraint** (PR1 schema, PR4 compiler, PR6 REST CRUD), StaffingRequirement (deprecated 2026-10-31) |
-| `schedules` | ScheduleVersion (with **`derived_from`** self FK, PR1), Schedule rows, ScheduleChange, **ScheduleVersionShiftPlan** (2026-10-31: per-day per-shift headcount, the only staffing source; service `shift_plan.py`). Endpoints: `check-compliance/` (PR2), `derive-legal/` (PR3), `shift-plan/` family |
+| `schedules` | ScheduleVersion (with **`derived_from`** self FK, PR1), Schedule rows, ScheduleChange, **ScheduleVersionShiftPlan** (2026-10-31: per-day per-shift headcount, the only staffing source; service `shift_plan.py`). Endpoints: `check-compliance/` (PR2), `derive-legal/` (PR3), `shift-plan/` family, `replacement-candidates/` (2026-11-30, service `replacement.py`) |
 | `attendance` | Clock-in/out, anomaly detection |
 | `overtime` | OvertimeRecord, OvertimeRule, pay multiplier calculation |
 | `compliance` | **Per-cell `Violation` dataclass** (PR2), `check_schedule_violations()` pure function, ComplianceCheck history, **OrgComplianceSettings** soft/hard rule config (PR11). Endpoint: `/api/compliance/settings/` |
@@ -250,6 +250,7 @@ Quick reference for "which commit introduced X":
 | `4b9848d` | docs: ARCHITECTURE.md + BUSINESS_FLOWS.md + refreshed CLAUDE.md |
 | `7e73b42` | PR11 (Phase 3): soft vs hard labour-law rule severity + OrgComplianceSettings |
 | `f1933ce` | PR12 (Phase 3): monthly usage threshold alerts (Celery beat, console email) |
+| 2026-11-30 | **Replacement candidates** (PM 2026-11-29「換班推薦人選」): `GET /api/schedules/versions/{id}/replacement-candidates/` (`?schedule=` to swap a cell's employee, or `?date=&shift_template=` to add one) ranks who can take a shift — pure read, no tokens. Service `apps/schedules/replacement.py`; labour-law verdict comes from the compliance engine re-run with unsaved hypothetical rows (`violations_for_schedules()` split out of `check_schedule_violations()`), plus certs / leave / blocked slots / time overlap / other signed-off versions. Team constraints are **not** evaluated. `docs/FRONTEND_TODO_2026-11-30_REPLACEMENT_CANDIDATES.md` |
 | 2026-11-28 | **Org isolation for attendance / anomalies / overtime** (was: any supervisor could read, edit and delete other orgs' rows): `scope_to_user_org()` + `is_supervisor_or_above()` in `apps/accounts/permissions.py` (an org-less account sees nothing — never "no filter"); `AttendanceViewSet`, `AnomalyRecordViewSet`, `OvertimeRuleViewSet` scoped, cross-org FK references on write ⇒ 400; `POST /api/overtime/records/calculate/` is org-scoped (404) and idempotent (repeat call ⇒ 200 with the existing records, no duplicate). `docs/FRONTEND_TODO_2026-11-28.md` |
 | 2026-11-23 | **Employee create defaults `organization` to the caller's org** when the field is omitted (frontend form labels it 選填; caller without an org ⇒ 400 on `organization`); `GET …/availability/` with no config returns a **body-less 204** (it used to carry JSON, which broke OkHttp and the Vite proxy). Frontend `da70d57` (hire-date field) verified; follow-ups in `docs/FRONTEND_TODO_2026-11-23.md` |
 | 2026-11-16 | **Employee list in natural order of employee number** (PM: `1, 10, 11, 2` → `1, 2, 3, 10, 11`): `apps/employees/ordering.py` (`natural_key`, `sort_employees_naturally`); `EmployeeViewSet.list` sorts in Python before paginating unless `?ordering=` is given; rest-quota employees use the same order. `docs/FRONTEND_TODO_2026-11-16.md` |
@@ -259,7 +260,7 @@ Quick reference for "which commit introduced X":
 | 2026-10-26 | Manager-created/edited attendance recomputes `actual_hours` + anomalies (`AttendanceViewSet._recompute`); staffing-requirement `organization` defaults to the caller's org for superusers too; `manage.py send_test_email` for SMTP verification; `docs/FRONTEND_TODO_2026-10-26.md` (holiday `makeup` = 補假日, not 補班日) |
 | 2026-10-22 | 一例一休 into solver/LLM/compliance (`weekly_rest_days`), **StaffingRequirement** (`apps/shifts/staffing.py`, `/api/shifts/staffing-requirements/`, `coverage` in check-compliance), **email-code self registration** (`apps/accounts/registration.py`, `/api/auth/register/…`, SMTP via env), built-in TW national holidays 2026–2027 (`apps/compliance/tw_holidays.py`, `/api/compliance/holidays/calendar/`) |
 
-Total test count: **611 passing + 1 SQLite-skipped** (2026-11-28).
+Total test count: **641 passing + 1 SQLite-skipped** (2026-11-30).
 
 Phase boundaries: Phase 1 = PR1-5, Phase 2 = PR6-10 + integration tests,
 Phase 3 = PR11-13. Stripe payment + labour-law RAG are deferred to Phase 4

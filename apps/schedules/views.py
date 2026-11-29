@@ -466,6 +466,81 @@ class ScheduleVersionViewSet(viewsets.ModelViewSet):
             },
         })
 
+    @action(detail=True, methods=['get'], url_path='replacement-candidates')
+    def replacement_candidates(self, request, pk=None):
+        """換班推薦人選（PM 2026-11-29）：某天某個班可以換給誰／還能加誰。
+
+        query: `schedule=<班次 id>`（換掉這一格的人），或
+               `date=YYYY-MM-DD&shift_template=<id>`（加人）再加 `employee=<pk>`（換人）。
+               `include_other_branches=true` 把同機構其他分店的人也列進來。
+        純讀取、不扣 AI 用量；已簽核的版本也能查（只是不能改）。
+        判定邏輯見 apps/schedules/replacement.py。
+        """
+        from apps.compliance.models import OrgComplianceSettings
+        from apps.employees.models import Employee
+        from apps.shifts.models import ShiftTemplate
+        from .replacement import ReplacementError, replacement_candidates
+
+        version = self.get_object()
+        params = request.query_params
+
+        def bad(field, message):
+            return Response({field: [message]}, status=status.HTTP_400_BAD_REQUEST)
+
+        def as_int(name):
+            raw = params.get(name)
+            if raw in (None, ''):
+                return None
+            try:
+                return int(raw)
+            except (TypeError, ValueError):
+                raise ReplacementError(name, '要是整數。')
+
+        try:
+            schedule_id = as_int('schedule')
+            shift_id = as_int('shift_template')
+            employee_id = as_int('employee')
+        except ReplacementError as exc:
+            return bad(exc.field, exc.message)
+
+        replacing = None
+        if schedule_id is not None:
+            row = (Schedule.objects
+                   .filter(pk=schedule_id, schedule_version=version)
+                   .select_related('employee', 'shift_template').first())
+            if row is None:
+                return bad('schedule', '這張班表裡沒有這個班次。')
+            day, shift = row.schedule_date, row.shift_template
+            # 已標記請假／取消的格子：原本的人已經不算在班上，等於是「補一個人」
+            replacing = None if row.status in ('cancelled', 'leave') else row.employee
+        else:
+            day = parse_date(params.get('date') or '')
+            if not day:
+                return bad('date', '需要 YYYY-MM-DD 格式的日期（或改傳 schedule）。')
+            if shift_id is None:
+                return bad('shift_template', '需要班別 id（或改傳 schedule）。')
+            shift = ShiftTemplate.objects.filter(
+                pk=shift_id, organization_id=version.organization_id).first()
+            if shift is None:
+                return bad('shift_template', '找不到這個班別。')
+            if employee_id is not None:
+                replacing = Employee.objects.filter(
+                    pk=employee_id, organization_id=version.organization_id).first()
+                if replacing is None:
+                    return bad('employee', '找不到這位員工。')
+
+        cfg = OrgComplianceSettings.objects.filter(organization=version.organization).first()
+        try:
+            payload = replacement_candidates(
+                version, day, shift, replacing=replacing,
+                include_other_branches=(
+                    params.get('include_other_branches', '').lower() in ('1', 'true', 'yes')),
+                soft_rule_types=(cfg.soft_rule_types if cfg else []),
+            )
+        except ReplacementError as exc:
+            return bad(exc.field, exc.message)
+        return Response(payload)
+
     # ------------------------------------------------------------------
     # 每日班別計畫（2026-10-31）：這張班表每天開哪些班、各幾人
     # ------------------------------------------------------------------

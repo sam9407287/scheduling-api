@@ -707,6 +707,25 @@ POST /api/schedules/versions/{id}/shift-plan/copy-from/      // 複製另一張�
 
 ---
 
+### 4.7 換班推薦人選  (`supervisor`, free, no DB write)  — 2026-11-30
+
+```
+GET /api/schedules/versions/{id}/replacement-candidates/?schedule=<班次 id>
+GET /api/schedules/versions/{id}/replacement-candidates/?date=YYYY-MM-DD&shift_template=<id>[&employee=<pk>]
+    [&include_other_branches=true]
+```
+
+「這一班可以換給誰／還能加誰」。`schedule` = 換掉那一格的人；只給 `date` + `shift_template` = 加人。
+回 `candidates`（後端已排序：`recommended` → `warning` → `blocked`），每位有 `status`、可直接顯示的
+`blockers[].message`／`warnings[].message`／`reasons[]`、`week_hours_before/after`；另有
+`replacing.resolves`（換掉後消失的違規）、`coverage`、`cell_notes`、`summary`。勞基法判定用的是跟
+§4.1 同一套引擎（把假想的班次加進去重算），所以結果不會跟合規檢查打架。不扣 AI 用量。
+套用沿用現有 API：換人 `PATCH /schedules/schedules/{id}/ {employee}`，加人 `POST /schedules/schedules/`。
+
+完整欄位、`code` 一覽與畫面建議：[`FRONTEND_TODO_2026-11-30_REPLACEMENT_CANDIDATES.md`](./FRONTEND_TODO_2026-11-30_REPLACEMENT_CANDIDATES.md)。
+
+---
+
 ## 5. AI scheduling  (`manager`, charges tokens)
 
 One endpoint, three modes by parameter combination.
