@@ -3,8 +3,9 @@
 PM 2026-11-29 需求第 3 項「換班推薦人選」：班表上某一班有問題（違規、請假、人力不足）時，
 系統直接告訴管理者**這個班可以換給誰、為什麼**，不用自己一個一個比對證照、工時、休息間隔。
 
-後端已完成（分支 `fix/employee-natural-order`，尚未部署）。Android／iOS 同步開發中，
-文案與行為請以這份文件為準，三個平台要一致。
+**後端已上線**：2026-11-30 部署到生產（`https://web-production-8eb28.up.railway.app/api`，
+commit `63b537c`，已在 `main`），前端可以直接接。Android／iOS 同步開發中，
+文案與行為請以這份文件為準，三個平台要一致。網頁版要動哪些檔案見文末「網頁版要改的地方」。
 
 ## 端點
 
@@ -158,6 +159,95 @@ GET /api/schedules/versions/{id}/replacement-candidates/
 - 班表綁了分店（`scope === "branch"`）時，清單最下面一顆「也看其他分店的人」→ 加 `include_other_branches=true` 重查；
   其他分店的人（`same_branch === false`）在姓名旁標分店名稱。
 - 三段都是 0 人時顯示「這個分店沒有其他在職員工可以排」。
+
+## 網頁版要改的地方（`scheduling-frontend`）
+
+沒有新的寫入 API，所以只有「一支查詢＋一個面板＋三個入口」。
+
+1. **型別**（`src/types/schedule.ts`）
+
+   ```ts
+   export interface ReplacementIssue { code: string; message: string }
+
+   export interface ReplacementEmployee {
+     id: number; employee_id: string; name: string; position: string
+     branch: number | null; branch_name: string | null
+     contract_type: string; pay_type: 'monthly' | 'hourly'
+   }
+
+   export interface ReplacementCandidate {
+     employee: ReplacementEmployee
+     status: 'recommended' | 'warning' | 'blocked'
+     score: number
+     same_branch: boolean
+     blockers: ReplacementIssue[]
+     warnings: ReplacementIssue[]
+     reasons: string[]
+     new_violations: ComplianceViolation[]      // 跟 check-compliance 的 violations 同型別
+     week_hours_before: number; week_hours_after: number; agreed_hours_per_week: number
+     same_day_shifts: { shift_template_id: number; name: string; start_time: string; end_time: string }[]
+   }
+
+   export interface ReplacementCandidatesResponse {
+     schedule_version_id: number
+     version_status: 'draft' | 'published' | 'approved' | 'archived'
+     date: string; weekday: number
+     mode: 'replace' | 'add'
+     scope: 'branch' | 'organization'
+     shift: { id: number; name: string; start_time: string; end_time: string; hours: number
+              required_certifications: { id: number; name: string }[] }
+     replacing: null | {
+       employee: ReplacementEmployee; schedule_id: number
+       resolves: (ComplianceViolation & { message: string })[]
+       remaining_count: number
+     }
+     coverage: { planned: boolean | null; required_min: number | null; required_max: number | null
+                 assigned: number; assigned_after: number }
+     cell_notes: { code: string; severity: 'hard' | 'soft'; message: string }[]
+     summary: { recommended: number; warning: number; blocked: number; total: number }
+     candidates: ReplacementCandidate[]
+   }
+   ```
+
+   （`ComplianceViolation` 就是 `src/types/schedule.ts` 裡現有的那個型別。）
+
+2. **API**（`src/api/endpoints/schedules.ts`，放在 `checkCompliance` 旁邊）
+
+   ```ts
+   replacementCandidates: (versionId: number, params:
+     | { schedule: number; include_other_branches?: boolean }
+     | { date: string; shift_template: number; employee?: number; include_other_branches?: boolean }) =>
+     apiClient
+       .get<ReplacementCandidatesResponse>(`/schedules/versions/${versionId}/replacement-candidates/`, { params })
+       .then((response) => response.data),
+   ```
+
+3. **Hook**（`src/hooks/useSchedules.ts`）：`useReplacementCandidates(versionId, params, enabled)`，
+   用 `useQuery`；`queryKey` 要含 `versionId` 與整包 `params`。面板開著才 `enabled`，
+   `staleTime: 0`（班表一改結果就不一樣，不要快取舊的）。套用成功後 invalidate 班表查詢。
+
+4. **面板**：新檔 `src/pages/schedules/ReplacementCandidatesDialog.tsx`，內容照上面「畫面建議」。
+
+5. **入口**（`src/pages/schedules/SchedulesPage.tsx`、`ComplianceResultsPanel.tsx`）
+   - 「班次合規診斷」區塊（`SchedulesPage.tsx` 內標題是「班次合規診斷」那一段）加「找人換班」按鈕。
+   - 班次詳情／編輯對話框加「找人換班」。
+   - `ComplianceResultsPanel` 的「人力不足」清單每一筆加「找人補班」；
+     表頭 coverage 徽章是 `under` 時點了也可以開。
+
+6. **套用**：換人走 `useUpdateSchedule`（跟 `performDrop` 的移動模式同一支，只改 `employee`）；
+   加人走 `useCreateSchedule`（欄位跟 `performDrop` 的複製模式一樣）。
+   成功後跟拖曳一樣重跑 `useCheckCompliance`，讓班次上的 `!N` 徽章更新。
+
+7. **錯誤處理**：`400` 的 body 是 `{ "<參數名>": ["訊息"] }`，用現有的 `parseApiErrorMessage` 顯示即可；
+   套用時 `409 schedule_version_locked` 顯示「已簽核的班表不能修改，請先取消簽核」。
+
+### 驗收時我會看的
+
+- 推薦的人套用後，重跑合規檢查沒有多出硬性違規。
+- 「不建議」的人選了會先跳確認、列出原因；按取消不會送出任何請求。
+- 已簽核版本看得到清單、看不到套用按鈕。
+- 綁分店的班表預設只列該分店；按「也看其他分店的人」後多出來的人有標分店名稱且排在後面。
+- 人選順序跟 API 回傳的一致（沒有被前端重排）。
 
 ## 目前不包含
 
