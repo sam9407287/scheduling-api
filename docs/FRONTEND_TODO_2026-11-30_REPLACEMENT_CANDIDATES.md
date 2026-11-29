@@ -80,6 +80,7 @@ GET /api/schedules/versions/{id}/replacement-candidates/
   "employee": { "id": 12, "employee_id": "7", "name": "小美 王", "position": "護理師",
                 "branch": 2, "branch_name": "二樓", "contract_type": "full_time", "pay_type": "monthly" },
   "status": "recommended",               // recommended｜warning｜blocked
+  "assignable": true,                    // false = 根本存不進去（已經排在這個班），不要給套用按鈕
   "score": 122,                          // 只用來排序，不要顯示給使用者
   "same_branch": true,
   "blockers": [],                        // 有任何一項 ⇒ status = blocked
@@ -158,10 +159,11 @@ GET /api/schedules/versions/{id}/replacement-candidates/
   - **不建議（N）** — 灰色，**預設收合**；展開後顯示 `blockers` 的 `message`。
 - 每人右側一顆 **「換成他」**／**「排他」** 按鈕。`blocked` 的人也可以選（手動排班的原則是提醒不擋），
   但要先跳確認：列出 `blockers`，按「仍要排入」才送出。`warning` 的人直接送出、成功提示裡帶出提醒內容即可。
+  **`assignable === false` 的人不顯示按鈕**（已經排在這個班，同一人同一天同班別存不進第二筆）。
 - 班表綁了分店（`version_branch !== null`）時，清單最下面放一個「也看其他分店的人」開關，
   開關狀態跟著回應的 `include_other_branches`；打開 → 加 `include_other_branches=true` 重查，關掉 → 不帶參數重查。
   其他分店的人（`same_branch === false`）在姓名旁標分店名稱。
-- 三段都是 0 人時顯示「這個分店沒有其他在職員工可以排」。
+- 三段都是 0 人時：`scope === "branch"` 顯示「這個分店沒有其他在職員工可以排」，否則顯示「沒有其他在職員工可以排」。
 
 ### 三個平台統一的細節
 
@@ -177,6 +179,10 @@ Android 先做完了，下面這些文件原本沒寫到的地方以它為準，
 - 已標記請假的班次一樣顯示「找人換班」；面板標題跟著回應的 `mode`（這時會是「補班人選」）。
 - 從這個面板套用時，**不要**再跑前端原本在拖曳／指派時做的「假日不可排」攔截和請假確認——
   同樣的原因已經列在 `blockers` 的確認對話框裡了，不要讓使用者確認兩次。
+- 「找人換班」按鈕放在「班次合規診斷」內容的**下方**（跟 PM 示意圖「查看調整方案」的位置一致）。
+- 班表綁了分店、選到的人是其他分店（`same_branch === false`）時，成功提示最後多一行：
+  `王小美 是其他分店（總部）的員工，不會出現在這張班表的員工列`。
+  （班表的員工列只列該分店的人，不講的話使用者會以為班次不見了。）
 
 ## 網頁版要改的地方（`scheduling-frontend`）
 
@@ -196,6 +202,7 @@ Android 先做完了，下面這些文件原本沒寫到的地方以它為準，
    export interface ReplacementCandidate {
      employee: ReplacementEmployee
      status: 'recommended' | 'warning' | 'blocked'
+     assignable: boolean
      score: number
      same_branch: boolean
      blockers: ReplacementIssue[]

@@ -219,7 +219,9 @@ class TestBlockers:
             _url(version), {'date': WED, 'shift_template': early.pk}))
 
         assert _codes(got['1'], 'blockers') == ['already_on_shift']
+        assert got['1']['assignable'] is False      # saving would hit the unique rule
         assert 'time_overlap' in _codes(got['2'], 'blockers')
+        assert got['2']['assignable'] is True       # blocked, but a manager may override
         assert got['2']['same_day_shifts'][0]['name'] == '白班'
 
     def test_rest_interval(self, manager_user, version, early, late, staff):

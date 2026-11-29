@@ -499,6 +499,10 @@ def replacement_candidates(
         results.append({
             'employee': _employee_brief(emp),
             'status': status,
+            # False only when picking this person cannot be saved at all (they
+            # already hold this exact shift — the roster's uniqueness rule).
+            # Every other blocker is advice the manager may override.
+            'assignable': emp.pk not in already_on_cell,
             'score': score,
             'same_branch': same_branch,
             'blockers': blockers,
