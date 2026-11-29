@@ -41,6 +41,8 @@ GET /api/schedules/versions/{id}/replacement-candidates/
   "weekday": 3,                          // 0 = 週一
   "mode": "replace",                     // replace = 換人；add = 加人
   "scope": "branch",                     // branch = 只列班表分店的人；organization = 全機構
+  "version_branch": 2,                   // 班表綁的分店 id；null = 班表本來就是全機構
+  "include_other_branches": false,       // 這次回應有沒有把其他分店的人也列進來
   "shift": {
     "id": 3, "name": "夜班", "start_time": "00:00", "end_time": "08:00", "hours": 7.0,
     "required_certifications": [{ "id": 1, "name": "護理師執照" }]
@@ -156,9 +158,25 @@ GET /api/schedules/versions/{id}/replacement-candidates/
   - **不建議（N）** — 灰色，**預設收合**；展開後顯示 `blockers` 的 `message`。
 - 每人右側一顆 **「換成他」**／**「排他」** 按鈕。`blocked` 的人也可以選（手動排班的原則是提醒不擋），
   但要先跳確認：列出 `blockers`，按「仍要排入」才送出。`warning` 的人直接送出、成功提示裡帶出提醒內容即可。
-- 班表綁了分店（`scope === "branch"`）時，清單最下面一顆「也看其他分店的人」→ 加 `include_other_branches=true` 重查；
+- 班表綁了分店（`version_branch !== null`）時，清單最下面放一個「也看其他分店的人」開關，
+  開關狀態跟著回應的 `include_other_branches`；打開 → 加 `include_other_branches=true` 重查，關掉 → 不帶參數重查。
   其他分店的人（`same_branch === false`）在姓名旁標分店名稱。
 - 三段都是 0 人時顯示「這個分店沒有其他在職員工可以排」。
+
+### 三個平台統一的細節
+
+Android 先做完了，下面這些文件原本沒寫到的地方以它為準，網頁和 iOS 請一致：
+
+- 三段標題永遠顯示，沒有人也顯示 `推薦（0）`。
+- `reasons` 用「・」串成一行，最多顯示兩行。
+- `本週 X → Y／Z 小時` 三段都顯示（不建議的人也顯示）。
+- 套用成功的提示：換人 `已換成 王小美`、加人 `已排入 王小美`；第二行 `11/04 早班：林小華 → 王小美`（加人只寫 `11/04 早班`）。
+  人選有 `warnings` 時在後面接 `提醒：<第一則 message>`。
+- 選「不建議」的人時，確認對話框標題 `不建議排 王小美`，內容列出全部 `blockers`，按鈕「仍要排入」／「取消」。
+- 版本不是草稿時，面板最上面一行：`這張班表不是草稿，只能查看人選；要調整請先取消簽核。`，不顯示任何套用按鈕。
+- 已標記請假的班次一樣顯示「找人換班」；面板標題跟著回應的 `mode`（這時會是「補班人選」）。
+- 從這個面板套用時，**不要**再跑前端原本在拖曳／指派時做的「假日不可排」攔截和請假確認——
+  同樣的原因已經列在 `blockers` 的確認對話框裡了，不要讓使用者確認兩次。
 
 ## 網頁版要改的地方（`scheduling-frontend`）
 
@@ -194,6 +212,8 @@ GET /api/schedules/versions/{id}/replacement-candidates/
      date: string; weekday: number
      mode: 'replace' | 'add'
      scope: 'branch' | 'organization'
+     version_branch: number | null
+     include_other_branches: boolean
      shift: { id: number; name: string; start_time: string; end_time: string; hours: number
               required_certifications: { id: number; name: string }[] }
      replacing: null | {
@@ -254,3 +274,5 @@ GET /api/schedules/versions/{id}/replacement-candidates/
 - **團隊條件**（例如「每班至少一位男性」）不會納入判斷，換完之後要靠 AI 排班／人工確認。
 - 員工的「特殊規則」文字欄不會解讀。
 - 只推薦「誰來接這一班」，不會提出「兩個人互換班次」的方案。
+- **證照只在這裡擋，合規檢查不會再提醒**：硬把沒有證照的人排進去之後，按「合規檢查」不會在那一格顯示問題
+  （合規檢查目前只看勞基法，不看證照）。之後換掉這個人時，`replacing.resolves` 也不會列出「缺證照」。

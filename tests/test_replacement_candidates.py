@@ -229,9 +229,22 @@ class TestBlockers:
             _url(version), {'date': THU, 'shift_template': early.pk}))
 
         assert _codes(got['1'], 'blockers') == ['min_rest_hours']
-        assert '8 小時' in got['1']['blockers'][0]['message']
+        assert got['1']['blockers'][0]['message'] == (
+            '與 11/04 的前一班只間隔 8 小時，少於規定的 11 小時')
         assert got['1']['new_violations'][0]['rule'] == 'min_rest_hours'
         assert got['1']['reasons'] == []
+
+    def test_rest_interval_against_the_following_shift_says_next(
+            self, manager_user, version, early, late, staff):
+        # Candidate would take Wednesday's late shift (ends 00:00) and already
+        # has Thursday's early shift: the clash is with the *next* shift.
+        _assign(version, staff['1'], early, THU)
+
+        got = _by_code(_client(manager_user).get(
+            _url(version), {'date': WED, 'shift_template': late.pk}))
+
+        assert got['1']['blockers'][0]['message'] == (
+            '與 11/05 的下一班只間隔 8 小時，少於規定的 11 小時')
 
     def test_org_soft_rule_downgrades_to_warning(
             self, manager_user, version, early, late, staff, organization):
@@ -394,6 +407,10 @@ class TestScopeAndCoverage:
             'date': WED, 'shift_template': early.pk, 'include_other_branches': 'true'})
 
         assert default.data['scope'] == 'branch'
+        assert default.data['version_branch'] == version.branch_id
+        assert default.data['include_other_branches'] is False
+        assert wide.data['version_branch'] == version.branch_id
+        assert wide.data['include_other_branches'] is True
         assert '5' not in _by_code(default)
         assert wide.data['scope'] == 'organization'
         five = _by_code(wide)['5']

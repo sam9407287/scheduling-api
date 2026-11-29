@@ -110,12 +110,31 @@ def _fmt(number: Any) -> str:
     return str(int(value)) if value == int(value) else f'{value:g}'
 
 
-def violation_message(v: Violation, rest_day_work_ok: Optional[bool] = None) -> str:
-    """One Chinese sentence a manager can read without knowing the rule code."""
+def _md(iso_date: str) -> str:
+    """'2026-11-04' → '11/04'."""
+    return iso_date[5:7] + '/' + iso_date[8:10]
+
+
+def violation_message(
+    v: Violation,
+    rest_day_work_ok: Optional[bool] = None,
+    cell: Optional[Tuple[str, int]] = None,
+) -> str:
+    """One Chinese sentence a manager can read without knowing the rule code.
+
+    `cell` = (iso date, shift id) of the shift being asked about. The engine
+    pins a rest-interval violation on the *later* of the two shifts, so when
+    the shift in question is the earlier one the sentence has to say "next
+    shift", not "previous shift".
+    """
     d = v.detail
     if v.rule == 'min_rest_hours':
-        return (f'與前一班只間隔 {_fmt(d.get("rest_hours"))} 小時，'
-                f'少於規定的 {_fmt(d.get("required_hours"))} 小時')
+        numbers = (f'只間隔 {_fmt(d.get("rest_hours"))} 小時，'
+                   f'少於規定的 {_fmt(d.get("required_hours"))} 小時')
+        if cell is not None and (v.schedule_date, v.shift_template_id) != cell:
+            return f'與 {_md(v.schedule_date)} 的下一班{numbers}'
+        previous = v.related_dates[0] if v.related_dates else v.schedule_date
+        return f'與 {_md(previous)} 的前一班{numbers}'
     if v.rule == 'max_weekly_hours':
         return (f'{d.get("week_start")} 那週工時會到 {_fmt(d.get("total_hours"))} 小時，'
                 f'超過上限 {_fmt(d.get("max_hours"))} 小時')
@@ -291,6 +310,7 @@ def replacement_candidates(
     shift_iv = _interval(day, shift.start_time, shift.end_time)
     shift_hours = _shift_hours(shift)
     week = _week_start(day)
+    cell = (day.isoformat(), shift.pk)
 
     # --- rows of this version --------------------------------------------
     rows: List[Schedule] = list(
@@ -424,7 +444,7 @@ def replacement_candidates(
                 new_violations.append(v)
                 entry = {
                     'code': v.rule,
-                    'message': violation_message(v, prefs['rest_day_work_ok']),
+                    'message': violation_message(v, prefs['rest_day_work_ok'], cell),
                 }
                 (blockers if v.severity == 'hard' else warnings).append(entry)
 
@@ -518,7 +538,8 @@ def replacement_candidates(
             'employee': _employee_brief(
                 Employee.objects.select_related('user', 'branch').get(pk=replacing.pk)),
             'schedule_id': replaced_row.pk,
-            'resolves': [dict(v.to_dict(), message=violation_message(v)) for v in resolves],
+            'resolves': [dict(v.to_dict(), message=violation_message(v, cell=cell))
+                         for v in resolves],
             'remaining_count': len(left),
         }
 
@@ -549,6 +570,11 @@ def replacement_candidates(
         'mode': 'replace' if replacing is not None else 'add',
         'scope': ('branch' if version.branch_id and not include_other_branches
                   else 'organization'),
+        # The roster's own branch (None = roster covers the whole organization)
+        # and whether this answer was widened beyond it — lets a client keep a
+        # two-way "also show other branches" toggle.
+        'version_branch': version.branch_id,
+        'include_other_branches': bool(version.branch_id and include_other_branches),
         'shift': {
             'id': shift.pk,
             'name': shift.name,
