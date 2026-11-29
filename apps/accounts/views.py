@@ -14,7 +14,7 @@ from .serializers import (
     LoginSerializer, LoginResponseSerializer,
     RegisterSendCodeSerializer, RegisterSerializer, RegisterResponseSerializer,
 )
-from .permissions import IsAdmin, IsManager
+from .permissions import IsAdmin, IsManager, check_same_org, scope_to_user_org
 
 User = get_user_model()
 
@@ -230,14 +230,45 @@ class UserViewSet(viewsets.ModelViewSet):
     permission_classes = [IsManager]
     
     def get_queryset(self):
-        queryset = super().get_queryset()
-        
-        # Filter by organization if user is not admin
-        if not self.request.user.is_superuser:
-            if self.request.user.organization:
-                queryset = queryset.filter(organization=self.request.user.organization)
-        
-        return queryset
+        # 資料隔離：只看得到自己機構的帳號；還沒有機構的帳號什麼都看不到
+        return scope_to_user_org(super().get_queryset(), self.request.user)
+
+    def _guard_user_write(self, serializer):
+        """管理者只能在自己的機構裡建立／修改帳號，而且不能給出比自己高的權限。
+
+        - 機構：沒帶就用操作者的機構；帶別家的 ⇒ 400。還沒有機構的帳號不能建帳號。
+        - 分店：必須是自己機構的分店。
+        - `is_staff`（Django 後台）只有 superuser 能改。
+        - `admin` 角色只有 admin／superuser 能指派。
+        """
+        from rest_framework.exceptions import ValidationError
+        caller = self.request.user
+        if caller.is_superuser:
+            return {}
+        data = serializer.validated_data
+        if not caller.organization_id:
+            raise ValidationError({'organization': ['請先建立機構。']})
+        check_same_org(caller, organization=data.get('organization'), branch=data.get('branch'))
+        if 'is_staff' in data and data['is_staff'] != getattr(serializer.instance, 'is_staff', False):
+            raise ValidationError({'is_staff': ['只有系統管理員可以設定。']})
+        role_id = data.get('role_id')
+        if role_id is not None:
+            from .models import Role
+            role = Role.objects.filter(pk=role_id).first()
+            caller_is_admin = bool(caller.role and caller.role.name == 'admin')
+            if role is None:
+                raise ValidationError({'role_id': ['找不到這個角色。']})
+            if role.name == 'admin' and not caller_is_admin:
+                raise ValidationError({'role_id': ['只有 admin 可以指派 admin 角色。']})
+        # 新帳號沒指定機構時歸到操作者的機構（不留無主帳號）
+        return {} if serializer.instance or data.get('organization') else {
+            'organization': caller.organization}
+
+    def perform_create(self, serializer):
+        serializer.save(**self._guard_user_write(serializer))
+
+    def perform_update(self, serializer):
+        serializer.save(**self._guard_user_write(serializer))
     
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def me(self, request):

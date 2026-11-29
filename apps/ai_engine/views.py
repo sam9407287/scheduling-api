@@ -166,6 +166,13 @@ class AIEngineViewSet(viewsets.ViewSet):
         period_start = data['period_start']
         period_end = data['period_end']
 
+        # 資料隔離：只能替自己的機構排班（否則會讀到別家的員工，還會扣別家的 AI 用量）
+        if not request.user.is_superuser and org_id != request.user.organization_id:
+            return Response(
+                {'organization_id': ['只能使用自己機構的資料。']},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # 取得員工
         from apps.employees.models import Employee, scheduling_prefs_for
         from apps.schedules.models import Schedule as ScheduleModel

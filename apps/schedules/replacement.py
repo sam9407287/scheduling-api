@@ -136,26 +136,26 @@ def violation_message(
         previous = v.related_dates[0] if v.related_dates else v.schedule_date
         return f'與 {_md(previous)} 的前一班{numbers}'
     if v.rule == 'max_weekly_hours':
-        return (f'{d.get("week_start")} 那週工時會到 {_fmt(d.get("total_hours"))} 小時，'
+        return (f'{_md(d.get("week_start"))} 那週工時會到 {_fmt(d.get("total_hours"))} 小時，'
                 f'超過上限 {_fmt(d.get("max_hours"))} 小時')
     if v.rule == 'max_consecutive_days':
         return (f'會連續上班 {d.get("consecutive_days")} 天，'
                 f'超過上限 {d.get("max_days")} 天')
     if v.rule == 'max_daily_hours':
-        return (f'{v.schedule_date} 當天工時會到 {_fmt(d.get("total_hours"))} 小時，'
+        return (f'{_md(v.schedule_date)} 當天工時會到 {_fmt(d.get("total_hours"))} 小時，'
                 f'超過正常工時 {_fmt(d.get("max_hours"))} 小時（超過的部分算加班）')
     if v.rule == 'max_daily_total_hours':
-        return (f'{v.schedule_date} 當天工時會到 {_fmt(d.get("total_hours"))} 小時，'
+        return (f'{_md(v.schedule_date)} 當天工時會到 {_fmt(d.get("total_hours"))} 小時，'
                 f'超過含加班的一日上限 {_fmt(d.get("max_hours"))} 小時')
     if v.rule == 'max_monthly_overtime_hours':
         return (f'{d.get("month")} 加班會到 {_fmt(d.get("overtime_hours"))} 小時，'
                 f'超過上限 {_fmt(d.get("max_overtime_hours"))} 小時')
     if v.rule == 'weekly_rest_days':
         if d.get('regular_day_off_worked'):
-            return f'{d.get("week_start")} 那週會連上 7 天，沒有例假'
+            return f'{_md(d.get("week_start"))} 那週會連上 7 天，沒有例假'
         consent = ('員工已同意休息日出勤' if rest_day_work_ok
                    else '員工尚未同意休息日出勤，要先徵得同意')
-        return f'{d.get("week_start")} 那週會上到第 6 天（休息日，需給加班費）；{consent}'
+        return f'{_md(d.get("week_start"))} 那週會上到第 6 天（休息日，需給加班費）；{consent}'
     if v.rule == 'holiday_work_refused':
         return f'當天是{d.get("holiday_name")}，員工設定不可排國定假日'
     if v.rule == 'holiday_scheduling':

@@ -47,6 +47,11 @@ class UserProfileSerializer(serializers.ModelSerializer):
             'branch', 'branch_name', 'employee_pk', 'employee_code',
             'firebase_linked', 'phone', 'is_active'
         ]
+        # 自己不能改自己屬於哪個機構／分店、也不能自己停用或啟用帳號。
+        # 機構只會在「建立機構」時綁定（OrganizationViewSet.create），
+        # 之後要調整由該機構的管理者從 /auth/users/{id}/ 處理。
+        # （2026-11-30 前 organization 可寫，任何登入的帳號都能把自己加進任意機構。）
+        read_only_fields = ['id', 'organization', 'branch', 'is_active']
 
     def get_employee_pk(self, obj):
         profile = getattr(obj, 'employee_profile', None)

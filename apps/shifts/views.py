@@ -14,10 +14,12 @@ from .serializers import (
     ShiftTemplateSerializer, ShiftRuleSerializer, ShiftEmployeePrioritySerializer,
     TeamConstraintSerializer, StaffingRequirementSerializer,
 )
-from apps.accounts.permissions import IsManager, IsSupervisor
+from apps.accounts.permissions import (
+    IsManager, IsSupervisor, OwnOrgWriteMixin, check_same_org, scope_to_user_org,
+)
 
 
-class ShiftTemplateViewSet(viewsets.ModelViewSet):
+class ShiftTemplateViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
     """Shift template management"""
     queryset = ShiftTemplate.objects.select_related('organization').prefetch_related('required_certifications')
     serializer_class = ShiftTemplateSerializer
@@ -33,11 +35,9 @@ class ShiftTemplateViewSet(viewsets.ModelViewSet):
         if org_id:
             queryset = queryset.filter(organization_id=org_id)
         
-        # Filter by organization if user is not admin
-        if not self.request.user.is_superuser:
-            if self.request.user.organization:
-                queryset = queryset.filter(organization=self.request.user.organization)
-        
+        # 資料隔離：只看得到自己機構的班別；還沒有機構的帳號什麼都看不到
+        queryset = scope_to_user_org(queryset, self.request.user)
+
         # Filter by is_active
         is_active = self.request.query_params.get('is_active')
         if is_active is not None:
@@ -64,6 +64,12 @@ class ShiftTemplateViewSet(viewsets.ModelViewSet):
         serializer = ShiftEmployeePrioritySerializer(data=request.data, many=True)
         if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        # 優先順序裡的員工必須跟班別同機構
+        outsiders = [item['employee'].pk for item in serializer.validated_data
+                     if item['employee'].organization_id != shift.organization_id]
+        if outsiders:
+            return Response({'employee': ['只能使用自己機構的資料。']},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         with transaction.atomic():
             shift.employee_priorities.all().delete()
@@ -74,7 +80,7 @@ class ShiftTemplateViewSet(viewsets.ModelViewSet):
         return Response(ShiftEmployeePrioritySerializer(priorities, many=True).data)
 
 
-class TeamConstraintViewSet(viewsets.ModelViewSet):
+class TeamConstraintViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
     """
     Team-constraint CRUD (Notion-filter-style rules consumed by OR-Tools).
 
@@ -89,12 +95,13 @@ class TeamConstraintViewSet(viewsets.ModelViewSet):
     ).all()
     serializer_class = TeamConstraintSerializer
     permission_classes = [IsManager]
+    org_bound_fields = ('organization', 'branch', 'shift_template')
     ordering_fields = ['created_at', 'condition_type', 'severity']
 
     def get_queryset(self):
         qs = super().get_queryset()
-        if not self.request.user.is_superuser and self.request.user.organization:
-            qs = qs.filter(organization=self.request.user.organization)
+        # 資料隔離：還沒有機構的帳號什麼都看不到
+        qs = scope_to_user_org(qs, self.request.user)
         params = self.request.query_params
         if params.get('organization'):
             qs = qs.filter(organization_id=params['organization'])
@@ -109,7 +116,7 @@ class TeamConstraintViewSet(viewsets.ModelViewSet):
         return qs
 
 
-class ShiftRuleViewSet(viewsets.ModelViewSet):
+class ShiftRuleViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
     """Shift rule management"""
     queryset = ShiftRule.objects.select_related('organization').all()
     serializer_class = ShiftRuleSerializer
@@ -125,11 +132,9 @@ class ShiftRuleViewSet(viewsets.ModelViewSet):
         if org_id:
             queryset = queryset.filter(organization_id=org_id)
         
-        # Filter by organization if user is not admin
-        if not self.request.user.is_superuser:
-            if self.request.user.organization:
-                queryset = queryset.filter(organization=self.request.user.organization)
-        
+        # 資料隔離：只看得到自己機構的規則；還沒有機構的帳號什麼都看不到
+        queryset = scope_to_user_org(queryset, self.request.user)
+
         # Filter by rule_type
         rule_type = self.request.query_params.get('rule_type')
         if rule_type:
@@ -143,7 +148,7 @@ class ShiftRuleViewSet(viewsets.ModelViewSet):
         return queryset
 
 
-class StaffingRequirementViewSet(viewsets.ModelViewSet):
+class StaffingRequirementViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
     """
     每日人力需求 CRUD（「每天需要幾個人」，PM 2026-10-13）。
 
@@ -156,12 +161,13 @@ class StaffingRequirementViewSet(viewsets.ModelViewSet):
     ).all()
     serializer_class = StaffingRequirementSerializer
     permission_classes = [IsManager]
+    org_bound_fields = ('organization', 'branch', 'shift_template')
     ordering_fields = ['date', 'weekday', 'shift_template', 'created_at']
 
     def get_queryset(self):
         qs = super().get_queryset()
-        if not self.request.user.is_superuser and self.request.user.organization:
-            qs = qs.filter(organization=self.request.user.organization)
+        # 資料隔離：還沒有機構的帳號什麼都看不到
+        qs = scope_to_user_org(qs, self.request.user)
         params = self.request.query_params
         if params.get('organization'):
             qs = qs.filter(organization_id=params['organization'])

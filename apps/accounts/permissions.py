@@ -27,6 +27,67 @@ def scope_to_user_org(queryset, user, lookup='organization'):
     return queryset.filter(**{f'{lookup}_id': user.organization_id})
 
 
+def organization_id_of(obj):
+    """Which organization does this object belong to? (None = cannot tell / none.)"""
+    if obj is None:
+        return None
+    if obj._meta.label == 'organizations.Organization':
+        return obj.pk
+    if hasattr(obj, 'organization_id'):
+        return obj.organization_id
+    for parent in ('schedule_version', 'employee', 'attendance', 'schedule', 'shift_template'):
+        if hasattr(obj, f'{parent}_id'):
+            return organization_id_of(getattr(obj, parent))
+    return None
+
+
+def check_same_org(user, message='只能使用自己機構的資料。', **refs):
+    """Write-side data isolation: every referenced object must live in the
+    caller's organization, else 400 on that field.
+
+    `refs` maps a request field name to the object (or list of objects) the
+    client pointed it at. Superusers are exempt. An account with no
+    organization can reference nothing — it has to create its organization
+    first.
+    """
+    from rest_framework.exceptions import ValidationError
+    if user.is_superuser:
+        return
+    for field, value in refs.items():
+        if value is None:
+            continue
+        for obj in (value if isinstance(value, (list, tuple, set)) else [value]):
+            if obj is None:
+                continue
+            if not user.organization_id or organization_id_of(obj) != user.organization_id:
+                raise ValidationError({field: [message]})
+
+
+class OwnOrgWriteMixin:
+    """ModelViewSet mixin: on create/update, the foreign keys named in
+    `org_bound_fields` must point inside the caller's organization.
+
+    `get_queryset()` scoping already stops a caller from *touching* another
+    organization's rows; this stops them from *creating* rows there or wiring
+    their own rows to someone else's employees, branches, shifts or rosters.
+    """
+    org_bound_fields = ('organization',)
+
+    def check_org_refs(self, serializer):
+        data = serializer.validated_data
+        check_same_org(self.request.user, **{
+            field: data[field] for field in self.org_bound_fields if field in data
+        })
+
+    def perform_create(self, serializer):
+        self.check_org_refs(serializer)
+        serializer.save()
+
+    def perform_update(self, serializer):
+        self.check_org_refs(serializer)
+        serializer.save()
+
+
 class IsAdmin(permissions.BasePermission):
     """Only admin users can access"""
     

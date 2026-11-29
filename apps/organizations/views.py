@@ -8,7 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from .models import Organization, Branch
 from .serializers import OrganizationSerializer, BranchSerializer
-from apps.accounts.permissions import IsManager
+from apps.accounts.permissions import IsManager, OwnOrgWriteMixin
 
 
 class OrganizationViewSet(viewsets.ModelViewSet):
@@ -59,11 +59,16 @@ class OrganizationViewSet(viewsets.ModelViewSet):
         return super().destroy(request, *args, **kwargs)
 
 
-class BranchViewSet(viewsets.ModelViewSet):
-    """Branch management"""
+class BranchViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
+    """Branch management：讀取＝登入即可（只看得到自己機構的）；寫入要 manager 以上。"""
     queryset = Branch.objects.select_related('organization').all()
     serializer_class = BranchSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_permissions(self):
+        if self.action in ('create', 'update', 'partial_update', 'destroy'):
+            return [IsManager()]
+        return super().get_permissions()
     search_fields = ['name', 'code', 'organization__name']
     ordering_fields = ['name', 'created_at']
     

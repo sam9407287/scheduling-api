@@ -13,7 +13,7 @@ from .serializers import (
     OrgComplianceSettingsSerializer,
 )
 from .engine import ComplianceEngine
-from apps.accounts.permissions import IsManager
+from apps.accounts.permissions import IsManager, OwnOrgWriteMixin, scope_to_user_org
 from apps.schedules.models import ScheduleVersion
 
 
@@ -74,12 +74,8 @@ class ComplianceCheckViewSet(viewsets.ReadOnlyModelViewSet):
     ordering_fields = ['-checked_at']
     
     def get_queryset(self):
-        queryset = super().get_queryset()
-
-        # 非管理員只能看自己機構的合規檢查
-        if not self.request.user.is_superuser:
-            if self.request.user.organization:
-                queryset = queryset.filter(organization=self.request.user.organization)
+        # 非管理員只能看自己機構的合規檢查；還沒有機構的帳號什麼都看不到
+        queryset = scope_to_user_org(super().get_queryset(), self.request.user)
 
         # Filter by organization
         org_id = self.request.query_params.get('organization')
@@ -164,7 +160,7 @@ class ComplianceCheckViewSet(viewsets.ReadOnlyModelViewSet):
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
-class HolidayViewSet(viewsets.ModelViewSet):
+class HolidayViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
     """機構國定假日表（勞基法 §37）。排在假日的班次由合規檢查給 soft 提醒。"""
     serializer_class = None  # set below to avoid import order issues
     permission_classes = [IsManager]

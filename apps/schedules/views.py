@@ -15,11 +15,12 @@ from .serializers import (
     ScheduleOverlapDecisionSerializer
 )
 from . import overlaps as overlaps_module
-from apps.accounts.permissions import IsManager, IsSupervisor
+from apps.accounts.permissions import IsManager, IsSupervisor, OwnOrgWriteMixin
 
 
-class ScheduleVersionViewSet(viewsets.ModelViewSet):
+class ScheduleVersionViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
     """排班版本管理"""
+    org_bound_fields = ('organization', 'branch', 'derived_from')
     queryset = ScheduleVersion.objects.select_related('organization', 'branch', 'approved_by', 'created_by').prefetch_related('schedules')
     serializer_class = ScheduleVersionSerializer
     permission_classes = [IsSupervisor]
@@ -1041,7 +1042,7 @@ class ScheduleOverlapDecisionViewSet(mixins.CreateModelMixin,
         )
 
 
-class ScheduleViewSet(viewsets.ModelViewSet):
+class ScheduleViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
     """排班管理
 
     已簽核（非 draft）版本的班表唯讀：所有寫入動作回 409
@@ -1050,6 +1051,7 @@ class ScheduleViewSet(viewsets.ModelViewSet):
     queryset = Schedule.objects.select_related('employee', 'shift_template', 'schedule_version')
     serializer_class = ScheduleSerializer
     permission_classes = [IsSupervisor]
+    org_bound_fields = ('schedule_version', 'employee', 'shift_template')
     search_fields = ['employee__employee_id', 'employee__user__username']
     ordering_fields = ['schedule_date', 'created_at']
 
@@ -1118,11 +1120,12 @@ class ScheduleViewSet(viewsets.ModelViewSet):
         return queryset
 
 
-class ScheduleChangeViewSet(viewsets.ModelViewSet):
+class ScheduleChangeViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
     """排班異動管理"""
     queryset = ScheduleChange.objects.select_related('schedule', 'original_employee', 'replacement_employee', 'changed_by', 'approved_by')
     serializer_class = ScheduleChangeSerializer
     permission_classes = [IsSupervisor]
+    org_bound_fields = ('schedule', 'original_employee', 'replacement_employee')
     search_fields = ['schedule__employee__employee_id', 'reason']
     ordering_fields = ['-changed_at']
     

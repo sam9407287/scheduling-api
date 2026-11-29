@@ -22,7 +22,9 @@ from .serializers import (
     EmployeeDataConsentSerializer,
     EmployeeTagSerializer,
 )
-from apps.accounts.permissions import IsManager, IsSupervisor
+from apps.accounts.permissions import (
+    IsManager, IsSupervisor, OwnOrgWriteMixin, check_same_org, scope_to_user_org,
+)
 
 
 class CertificationViewSet(viewsets.ModelViewSet):
@@ -34,11 +36,12 @@ class CertificationViewSet(viewsets.ModelViewSet):
     ordering_fields = ['name', 'created_at']
 
 
-class ContractViewSet(viewsets.ModelViewSet):
+class ContractViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
     """Contract management"""
     queryset = Contract.objects.all()
     serializer_class = ContractSerializer
     permission_classes = [IsSupervisor]
+    org_bound_fields = ('employee',)
     
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -48,18 +51,29 @@ class ContractViewSet(viewsets.ModelViewSet):
         if employee_id:
             queryset = queryset.filter(employee_id=employee_id)
         
-        # Filter by organization if user is not admin
-        if not self.request.user.is_superuser:
-            if self.request.user.organization:
-                queryset = queryset.filter(employee__organization=self.request.user.organization)
-        
+        # 資料隔離：只看得到自己機構員工的契約；還沒有機構的帳號什麼都看不到
+        queryset = scope_to_user_org(queryset, self.request.user, 'employee__organization')
+
         return queryset.order_by('-start_date')
 
 
-class EmployeeViewSet(viewsets.ModelViewSet):
+class EmployeeViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
     """Employee management"""
     queryset = Employee.objects.select_related('user', 'organization', 'branch', 'availability').prefetch_related('certifications', 'contracts')
     permission_classes = [IsSupervisor]
+    org_bound_fields = ('organization', 'branch')
+
+    def check_org_refs(self, serializer):
+        super().check_org_refs(serializer)
+        # `user_id` 把現有帳號掛成員工：只能掛自己機構的帳號。刪除員工會連帳號一起刪，
+        # 所以不能讓人把別家機構的帳號掛進來再刪掉。
+        user_id = serializer.validated_data.get('user_id')
+        if user_id:
+            from django.contrib.auth import get_user_model
+            check_same_org(
+                self.request.user,
+                user_id=get_user_model().objects.filter(pk=user_id).first(),
+            )
 
     def get_permissions(self):
         # data-consent must be reachable by the employee themselves (PDPA
@@ -91,11 +105,9 @@ class EmployeeViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = super().get_queryset()
         
-        # Filter by organization if user is not admin
+        # 資料隔離：只看得到自己機構的員工；還沒有機構的帳號什麼都看不到
+        queryset = scope_to_user_org(queryset, self.request.user)
         if not self.request.user.is_superuser:
-            if self.request.user.organization:
-                queryset = queryset.filter(organization=self.request.user.organization)
-            
             # Filter by branch if user has branch
             if self.request.user.branch:
                 queryset = queryset.filter(branch=self.request.user.branch)

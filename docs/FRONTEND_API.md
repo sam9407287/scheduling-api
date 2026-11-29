@@ -127,6 +127,11 @@ enter the app. While `organization` is null every org-scoped list is empty.
 
 ---
 
+> **機構資料隔離（2026-11-30 補強）**：非 superuser 只讀得到、寫得進自己的機構。還沒有機構的帳號所有清單都是空的；
+> 別機構的單筆是 `404`；寫入時欄位指到別機構的資料是 `400`（錯誤掛在該欄位）。
+> `update_profile` 的 `organization`／`branch`／`is_active` 唯讀；分店的寫入要 `manager`。
+> 細節：[`FRONTEND_TODO_2026-11-30_ORG_ISOLATION.md`](./FRONTEND_TODO_2026-11-30_ORG_ISOLATION.md)。
+
 ## 1. Organizations & branches  (`manager`)
 
 ```
