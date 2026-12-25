@@ -91,13 +91,15 @@ class RegisterSendCodeView(APIView):
     )
     def post(self, request):
         from django.conf import settings as dj_settings
-        from . import registration
+        from . import identity, registration
 
         serializer = RegisterSendCodeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         email = registration.normalize_email(serializer.validated_data['email'])
 
-        if User.objects.filter(email__iexact=email).exists():
+        # 只有「驗證過」的帳號算已註冊。管理者在員工表單填的 Email 沒人驗證過，
+        # 不能擋住信箱的主人自己註冊（identity.py：驗證過的人優先）。
+        if identity.verified_holder(email) is not None:
             return Response(
                 {'code': 'email_already_registered',
                  'error': '此 email 已經註冊過，請直接登入（或用 Google 登入）'},
@@ -158,14 +160,14 @@ class RegisterView(APIView):
         from django.db import IntegrityError, transaction
         from django.utils import timezone
         from rest_framework.authtoken.models import Token
-        from . import registration
+        from . import identity, registration
 
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         email = registration.normalize_email(data['email'])
 
-        if User.objects.filter(email__iexact=email).exists():
+        if identity.verified_holder(email) is not None:
             return Response(
                 {'code': 'email_already_registered', 'error': '此 email 已經註冊過'},
                 status=status.HTTP_409_CONFLICT,
@@ -195,12 +197,15 @@ class RegisterView(APIView):
                 manager_role, _ = Role.objects.get_or_create(
                     name='manager', defaults={'description': '管理者', 'permissions': {}},
                 )
+                # 驗證碼對了＝本人證明擁有這個信箱：沒驗證過卻佔著它的帳號讓出來。
+                identity.release_unverified_email(email)
                 user = User.objects.create_user(
                     username=email, email=email, password=data['password'],
                     first_name=data.get('first_name', ''),
                     last_name=data.get('last_name', ''),
                     phone=data.get('phone', ''),
                     role=manager_role, organization=None,
+                    email_verified=True,
                 )
                 code_row.consumed_at = timezone.now()
                 code_row.save(update_fields=['consumed_at'])

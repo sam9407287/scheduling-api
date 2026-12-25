@@ -242,18 +242,6 @@ class TestUpdateWithoutCredentials:
         emp.user.refresh_from_db()
         assert emp.user.email == 'legacy@example.com'
 
-    def test_unchanged_email_saves_even_if_already_duplicated(
-            self, manager_api_client, branch):
-        """舊資料可能已有重複 Email；沒改 Email 的編輯不能因此存不了。"""
-        emp = _legacy_employee(branch)
-        User.objects.create_user(username='twin', email='legacy@example.com', password='x')
-
-        resp = manager_api_client.patch(f'{URL}{emp.pk}/', {
-            'user': {'first_name': '大明', 'last_name': '王', 'email': 'legacy@example.com'},
-        }, format='json')
-
-        assert resp.status_code == status.HTTP_200_OK, resp.data
-
     def test_explicit_username_change_still_checked(self, manager_api_client, branch):
         emp = _legacy_employee(branch)
         User.objects.create_user(username='taken', password='x')

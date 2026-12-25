@@ -40,6 +40,13 @@ class UserSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError('A user with this email already exists.')
         return value
 
+    def update(self, instance, validated_data):
+        # 管理者改的 Email 沒有人驗證過：改了就不再算「本人證明過」（identity.py）。
+        new_email = validated_data.get('email')
+        if new_email is not None and new_email.lower() != (instance.email or '').lower():
+            validated_data['email_verified'] = False
+        return super().update(instance, validated_data)
+
 
 class UserProfileSerializer(serializers.ModelSerializer):
     """Simplified user profile for current user"""

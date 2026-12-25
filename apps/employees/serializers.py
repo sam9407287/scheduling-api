@@ -261,6 +261,10 @@ class EmployeeSerializer(serializers.ModelSerializer):
         with transaction.atomic():
             if user_data:
                 password = user_data.pop('password', None)
+                # 員工表單填的 Email 沒有人驗證過：改了就不再算「本人證明過」（accounts/identity.py）。
+                if 'email' in user_data and (
+                        user_data['email'].lower() != (instance.user.email or '').lower()):
+                    instance.user.email_verified = False
                 for field in ('username', 'email', 'first_name', 'last_name'):
                     if field in user_data:
                         setattr(instance.user, field, user_data[field])

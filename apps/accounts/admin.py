@@ -11,12 +11,14 @@ class RoleAdmin(admin.ModelAdmin):
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
-    list_display = ['username', 'email', 'firebase_uid', 'role', 'organization', 'is_active', 'created_at']
-    list_filter = ['role', 'organization', 'is_active', 'is_staff', 'is_superuser']
+    list_display = ['username', 'email', 'email_verified', 'firebase_uid', 'role', 'organization', 'is_active', 'created_at']
+    list_filter = ['role', 'organization', 'email_verified', 'is_active', 'is_staff', 'is_superuser']
     search_fields = ['username', 'email', 'firebase_uid']
     
     fieldsets = BaseUserAdmin.fieldsets + (
         ('Firebase', {'fields': ('firebase_uid',)}),
+        # 預先建好的管理者帳號要讓本人之後用 Google 登入綁回來，就在這裡勾 email_verified。
+        ('Email 身分', {'fields': ('email_verified',)}),
         ('Organization', {'fields': ('organization', 'branch', 'role')}),
         ('Additional', {'fields': ('phone',)}),
     )

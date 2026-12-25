@@ -3,7 +3,9 @@ Google login (Firebase) MVP provisioning tests.
 
 Product decision (2026-09-17): every Google login IS a manager.
 - known firebase_uid → existing user
-- verified email matching exactly one unbound user → bind (keeps role/org)
+- Google-verified email held by an unbound account whose own email is verified
+  (`User.email_verified`) → bind (keeps role/org); unverified holders are not
+  bound — see tests/test_email_identity.py
 - brand-new account → manager User with NO organization (2026-09-23:
   the user creates their own org in-app; POST organizations binds it)
 - unverified email → 403 email_not_verified; inactive user → 403
@@ -75,6 +77,7 @@ class TestEmailBinding:
         existing = User.objects.create_user(
             username='sam', email='newmanager@gmail.com', password='pw',
             role=role, organization=organization,
+            email_verified=True,   # 預建帳號要在後台標成已驗證才會被綁（test_email_identity.py）
         )
         user = _authenticate(GOOGLE_PAYLOAD, mock_firebase)
         assert user.pk == existing.pk

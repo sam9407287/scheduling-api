@@ -2,6 +2,8 @@
 User and Role models
 """
 from django.db import models
+from django.db.models import Q
+from django.db.models.functions import Lower
 from django.contrib.auth.models import AbstractUser
 
 
@@ -62,6 +64,12 @@ class User(AbstractUser):
         verbose_name='所屬分店'
     )
     phone = models.CharField(max_length=20, blank=True, verbose_name='電話')
+    # 2026-12-25：這個 Email 是不是本人證明過的（註冊驗證碼，或 Google 驗證過的 Email）。
+    # 員工表單、管理者改帳號填的 Email 沒有人驗證過，一律 False；Google 登入只會自動綁定
+    # True 的帳號。規則集中在 apps/accounts/identity.py。
+    # `db_default`：欄位在資料庫層也有預設值，還沒更新的舊版程式（部署切換的那幾秒、或事後退版）
+    # 新增帳號時不會因為沒給這一欄而失敗。
+    email_verified = models.BooleanField(default=False, db_default=False, verbose_name='Email 已驗證')
     is_active = models.BooleanField(default=True, verbose_name='啟用')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -70,6 +78,15 @@ class User(AbstractUser):
         verbose_name = '使用者'
         verbose_name_plural = '使用者'
         ordering = ['username']
+        constraints = [
+            # 一個 Email 一個帳號（不分大小寫，空字串除外）。原本只靠各入口自己檢查。
+            models.UniqueConstraint(
+                Lower('email'),
+                condition=~Q(email=''),
+                name='uniq_user_email_ci',
+                violation_error_message='A user with this email already exists.',
+            ),
+        ]
 
     def __str__(self):
         return self.username

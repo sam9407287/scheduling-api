@@ -61,6 +61,7 @@ class TestSendCode:
 
     def test_existing_email_is_409(self, client, manager_user):
         manager_user.email = 'taken@example.com'
+        manager_user.email_verified = True   # 只有驗證過的帳號算「已註冊」（test_email_identity.py）
         manager_user.save()
         resp = _send(client, 'TAKEN@example.com')
         assert resp.status_code == 409
@@ -191,6 +192,7 @@ class TestRegister:
         _send(client)
         manager_user.email = 'new.user@example.com'
         manager_user.firebase_uid = 'g-uid'
+        manager_user.email_verified = True   # Google 登入開通／綁定的帳號都是驗證過的
         manager_user.save()
         resp = _register(client)
         assert resp.status_code == 409
