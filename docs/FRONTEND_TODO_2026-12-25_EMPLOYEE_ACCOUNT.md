@@ -14,7 +14,7 @@
 | A | 後端第一階段：帳號／密碼／Email 改選填 | 後端 | **已實作、尚未部署**（分支 `feat/employee-account-optional`，2026-12-25，683 測試通過） |
 | B | 網頁版：員工表單拿掉帳號、密碼，Email 改選填 | 前端 | 等 A 上線 |
 | C | iOS／Android：同 B | 後端這邊一起做 | **已實作、尚未發版**（兩個 repo 的 `feat/employee-account-optional`，2026-12-25），要等 A 上線才能發 |
-| D | 後端第二階段：Email 唯一約束、只認驗證過的 Email | 後端 | **已實作、尚未部署**（另一個分支 `feat/email-verified-identity`，2026-12-25，疊在 A 上面、有 migration），不需要前端配合；說明在那個分支的這份文件 7.2 |
+| D | 後端第二階段：Email 唯一約束、只認驗證過的 Email | 後端 | **已實作、尚未部署**（分支 `feat/email-verified-identity`，2026-12-25，疊在 A 上面、有 migration，715 測試通過），不需要前端配合；部署步驟見 7.2 |
 
 **上線順序不能顛倒：B、C 一定要等 A 部署到正式環境之後才能上線。**
 A 上線前，後端仍然要求 `user.username` 和 `user.password`，前端先拿掉欄位會讓新增員工全部回 400。
@@ -187,7 +187,8 @@ export interface EmployeeUpdateRequest {
 ## 5. 前端不用改的
 
 - 登入頁、註冊頁、Google 登入：這次都不動，錯誤格式也不變。
-- 步驟 D 上線後，註冊時回 409「此 email 已經註冊過」的情況會變少（見 7.2），前端不用配合。
+- 步驟 D 上線後，註冊時回 409「此 email 已經註冊過」的情況會變少：只有本人驗證過的帳號才算已註冊，
+  管理者在員工表單填過的 Email 不算（見 7.2）。回應格式、錯誤碼都不變，前端不用配合。
 
 ## 6. 手機端（步驟 C）— 2026-12-25 已實作
 
@@ -235,26 +236,57 @@ export interface EmployeeUpdateRequest {
 - 出勤、班表的 `?search=`（`search_fields` 含 `employee__user__username`）仍會比對內部識別。
   網頁和 App 目前都沒有用到這兩個搜尋，先不動。
 - 管理者仍可透過 `/api/auth/users/{id}/` 或員工表單，把自己機構帳號的 Email 設成「還沒有人註冊」的別人信箱，
-  對方之後用 Google 登入會被綁進來。這要等步驟 D。
+  對方之後用 Google 登入會被綁進來。步驟 D 已修正（見 7.2），但只部署步驟 A 的期間這個問題還在。
 - 有分店的管理者新增員工時沒選分店，建立會成功但之後在列表看不到（列表依分店過濾）。這是原本就有的行為。
 
-### 7.2 步驟 D（需要 migration，不需要前端配合）
+### 7.2 步驟 D（有 migration，不需要前端配合）— 2026-12-25 已實作
+
+分支 `feat/email-verified-identity`（疊在步驟 A 的分支上），尚未部署、尚未併回 `main`。715 測試通過。
+規則集中在 `apps/accounts/identity.py`，只有一條：**驗證過的人優先**。
 
 1. `User` 新增 `email_verified`（布林，預設 `False`）。
    - 設成 `True` 的時機：Email 驗證碼註冊成功、Google 登入開通或綁定。
-   - 任何未經驗證的修改（員工表單、管理者改帳號）會把它設回 `False`。
-   - Migration 回填：已綁 Google、或帳號等於 Email（自助註冊）、或是 superuser ⇒ `True`；其餘 `False`。
-2. Google 登入只會自動綁定 `email_verified=True` 的既有帳號（`apps/accounts/authentication.py`）。
-3. 驗證過的人優先：如果某個 Email 被**未驗證**的帳號佔著，本人通過驗證（註冊驗證碼或 Google 登入）時，
-   那個未驗證帳號的 Email 會被清空，本人照常開出自己的帳號。
-   這樣管理者在員工表單亂填或填錯別人的 Email，不會害對方無法註冊，也不會把對方綁進該機構。
-4. Email 加資料庫唯一約束：不分大小寫、空字串除外。
+   - 員工表單、管理者改帳號（`/api/auth/users/{id}/`）改了 Email 會把它設回 `False`；重送同一個 Email 不會。
+   - API 不回傳、也不接受這個欄位；只能在 Django 後台（使用者 → Email 身分）手動勾。
+2. Google 登入只會自動綁定 `email_verified=True`、還沒綁過 Google 的帳號（`apps/accounts/authentication.py`）。
+3. 某個 Email 被**未驗證**的帳號佔著時，本人通過驗證（註冊驗證碼或 Google 登入）的那一刻，
+   佔位帳號的 Email 會被清空，本人照常開出自己的帳號（管理者、沒有機構）。
+   佔位帳號只少了 Email，帳號、密碼、角色、機構、員工資料都不變。
+   所以管理者在員工表單填錯或亂填別人的 Email，不會害對方無法註冊，也不會把對方綁進該機構。
+4. 註冊的兩個端點只有在 Email 被**驗證過**的帳號持有時才回 409 `email_already_registered`。
+5. Email 加資料庫唯一索引 `uniq_user_email_ci`：不分大小寫、空字串除外。
+6. 同一個 Email 已經綁在另一個 Google 身分上時（少見），新的 Google 帳號照樣開通，但不帶 Email。
 
-部署前要做的資料檢查（正式資料庫）：
+Migration（`accounts.0004`、`accounts.0005`）的行為：
 
-- 查有沒有重複的 Email（不分大小寫）。有的話要先人工處理，否則 migration 會失敗。
-- 列出「有 Email、沒綁 Google、帳號不等於 Email、角色不是員工」的帳號。這些多半是預先建好的管理者帳號，
-  回填後會是未驗證，本人第一次用 Google 登入時不會綁到原帳號。要逐一確認後手動標成已驗證。
+- `0004` 加欄位並回填：已綁 Google、或 superuser、或「帳號等於 Email 而且角色不是員工」（自助註冊）⇒ 已驗證；
+  其餘未驗證。欄位在資料庫層也有預設值，所以還沒換版的舊程式新增帳號不會失敗。
+- `0005` 建唯一索引。**既有資料有重複的 Email 時不會建索引，也不會失敗**，只在部署紀錄印出是哪些帳號。
+  正式環境是開機時先 `migrate` 再啟動服務，migration 失敗會讓服務起不來，所以選擇不讓它失敗。
+  索引缺少的期間，一個 Email 一個帳號只靠各端點的檢查（和修正前相同）。
+- 兩個 migration 都可以還原（`migrate accounts 0003`）。
+- 已在 SQLite 和 PostgreSQL 14 實際跑過：乾淨資料、故意放重複、回填結果、還原、舊程式不帶新欄位的寫入。
+
+部署步驟（需要連得到正式資料庫的人來做）：
+
+1. 部署前在正式環境執行 `python manage.py email_identity_report`（唯讀，migration 還沒跑也能執行）。它會列出：
+   - 重複的 Email：先到後台把多的帳號的 Email 清掉。
+   - 回填後會是未驗證、角色不是員工的帳號：多半是預先建好的管理者帳號。
+     **本人如果還沒用 Google 登入過，部署後第一次用 Google 登入會開出一個新的空帳號，而不是綁回原帳號**
+     （原帳號的 Email 會被清空）。確認是本人的信箱後，部署完到後台勾 `email_verified`。
+   - 帳號長得像 Email、卻不是自己驗證過的 Email：見下方「沒有處理的」。
+2. 部署。看部署紀錄有沒有 `WARNING accounts.0005`。
+3. 有警告的話：清掉重複之後執行 `python manage.py ensure_email_unique` 補上索引。
+4. 再跑一次 `email_identity_report`，沒有第 1 項、沒有 `!!` 那一行（結束狀態碼 0）就完成。
+
+沒有處理的：
+
+- 帳號（username）本身是別人的 Email：例如舊版表單把員工的帳號打成 `someone@gmail.com`。
+  那個信箱的主人用 Email 註冊會收到 409（註冊的帳號就是 Email，撞到帳號唯一）；用 Google 登入不受影響。
+  報告的第 3 項會列出來，處理方式是到後台把那個員工的帳號改掉。
+- 同時送出的兩個請求搶同一個 Email 時，慢的那個會被資料庫擋下：註冊回 409、Google 登入回 401（重試即可）、
+  員工表單回 500。機率很低，沒有另外處理。
+- 手機 App 和網頁都不需要因為步驟 D 修改。
 
 ### 7.3 全部用戶端都改完之後的收尾
 
