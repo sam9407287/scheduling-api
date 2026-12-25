@@ -322,6 +322,12 @@ class TestOverlapDecision:
         assert ScheduleOverlapDecision.objects.get().decision == 'coexist'
 
 
+def _days_from_today(days):
+    from datetime import timedelta
+    from django.utils import timezone
+    return timezone.localdate() + timedelta(days=days)
+
+
 class TestVersionPeriodAutomation:
     """period 是後端自動維護的資料涵蓋範圍，不再由使用者輸入。"""
 
@@ -348,6 +354,8 @@ class TestVersionPeriodAutomation:
 
     def test_schedule_write_expands_period(self, admin_api_client, organization,
                                            admin_user, employee, morning):
+        # 新版本的期間從「今天」開始，所以用相對日期：寫死的日期一過，這個測試就會壞（2026-12-26 發生過）。
+        later, earlier = _days_from_today(30), _days_from_today(-30)
         version_id = admin_api_client.post('/api/schedules/versions/', {
             'organization': organization.pk,
             'version_label': '擴張測試',
@@ -356,21 +364,22 @@ class TestVersionPeriodAutomation:
 
         admin_api_client.post('/api/schedules/schedules/', {
             'schedule_version': version_id, 'employee': employee.pk,
-            'shift_template': morning.pk, 'schedule_date': '2026-12-25',
+            'shift_template': morning.pk, 'schedule_date': later.isoformat(),
             'expected_hours': '8.00', 'status': 'assigned',
         }, format='json')
         admin_api_client.post('/api/schedules/schedules/', {
             'schedule_version': version_id, 'employee': employee.pk,
-            'shift_template': morning.pk, 'schedule_date': '2026-01-05',
+            'shift_template': morning.pk, 'schedule_date': earlier.isoformat(),
             'expected_hours': '8.00', 'status': 'assigned',
         }, format='json')
 
         version = ScheduleVersion.objects.get(pk=version_id)
-        assert version.period_start == date(2026, 1, 5)
-        assert version.period_end == date(2026, 12, 25)
+        assert version.period_start == earlier
+        assert version.period_end == later
 
     def test_period_never_shrinks_on_delete(self, admin_api_client, organization,
                                             admin_user, employee, morning):
+        later = _days_from_today(30)
         version_id = admin_api_client.post('/api/schedules/versions/', {
             'organization': organization.pk,
             'version_label': '不縮測試',
@@ -378,10 +387,10 @@ class TestVersionPeriodAutomation:
         }, format='json').data['id']
         row = admin_api_client.post('/api/schedules/schedules/', {
             'schedule_version': version_id, 'employee': employee.pk,
-            'shift_template': morning.pk, 'schedule_date': '2026-12-25',
+            'shift_template': morning.pk, 'schedule_date': later.isoformat(),
             'expected_hours': '8.00', 'status': 'assigned',
         }, format='json').data['id']
         admin_api_client.delete(f'/api/schedules/schedules/{row}/')
 
         version = ScheduleVersion.objects.get(pk=version_id)
-        assert version.period_end == date(2026, 12, 25)
+        assert version.period_end == later
