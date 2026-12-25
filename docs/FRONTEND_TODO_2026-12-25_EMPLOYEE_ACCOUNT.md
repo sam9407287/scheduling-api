@@ -11,16 +11,15 @@
 
 | 步驟 | 內容 | 負責 | 狀態 |
 |---|---|---|---|
-| A | 後端第一階段：帳號／密碼／Email 改選填 | 後端 | **已實作、尚未部署**（分支 `feat/employee-account-optional`，2026-12-25，683 測試通過） |
-| B | 網頁版：員工表單拿掉帳號、密碼，Email 改選填 | 前端 | 等 A 上線 |
-| C | iOS／Android：同 B | 後端這邊一起做 | **已實作、尚未發版**（兩個 repo 的 `feat/employee-account-optional`，2026-12-25），要等 A 上線才能發 |
+| A | 後端第一階段：帳號／密碼／Email 改選填 | 後端 | **已部署到正式環境**（2026-12-26，Railway `746d3629`，分支 `feat/employee-account-optional` 的 `7963b53`，沒有 migration） |
+| B | 網頁版：員工表單拿掉帳號、密碼，Email 改選填 | 前端 | **可以開始，做完就能上線**（A 已上線） |
+| C | iOS／Android：同 B | 後端這邊一起做 | **已實作、尚未發版**（兩個 repo 的 `feat/employee-account-optional`，2026-12-25）；A 已上線，可以發版 |
 | D | 後端第二階段：Email 唯一約束、只認驗證過的 Email | 後端 | **已實作、尚未部署**（另一個分支 `feat/email-verified-identity`，2026-12-25，疊在 A 上面、有 migration），不需要前端配合；說明在那個分支的這份文件 7.2 |
 
-**上線順序不能顛倒：B、C 一定要等 A 部署到正式環境之後才能上線。**
-A 上線前，後端仍然要求 `user.username` 和 `user.password`，前端先拿掉欄位會讓新增員工全部回 400。
-前端可以先開發，本機測試請用後端的 `feat/employee-account-optional` 分支
+A 已於 2026-12-26 部署到正式環境（`https://web-production-8eb28.up.railway.app`），B、C 隨時可以上線。
+正式環境現在同時接受新舊兩種寫法：有帶 `user.username`／`user.password` 照舊處理，沒帶就由後端產生。
+本機測試請用後端的 `feat/employee-account-optional` 分支
 （`git fetch origin && git checkout feat/employee-account-optional`，不需要跑 migration）。
-A 部署到正式環境後會把上表改成「已部署」並通知。
 
 ## 1. 問題整理
 
@@ -214,7 +213,7 @@ export interface EmployeeUpdateRequest {
 
 ### 7.1 步驟 A（向下相容，不需要 migration）— 2026-12-25 已實作
 
-分支 `feat/employee-account-optional`，尚未部署、尚未併回 `main`。
+分支 `feat/employee-account-optional`，2026-12-26 已部署（Railway `746d3629`），尚未併回 `main`。
 
 1. `apps/employees/serializers.py`
    - 新增：`user.username` 沒帶 ⇒ `generate_internal_username()` 產生 `emp-` 加 12 個小寫子音
