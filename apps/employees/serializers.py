@@ -11,6 +11,7 @@ from .models import (
     Employee, Contract, Certification, EmployeeAvailability, EmployeeTimeSlot,
     EmployeeTag, EmployeeDataConsent,
 )
+from apps.accounts import identity
 from apps.accounts.models import Role
 from apps.accounts.serializers import UserSerializer
 
@@ -159,6 +160,9 @@ class EmployeeSerializer(serializers.ModelSerializer):
             if username:
                 user_data['username'] = username
                 if current is None or username != current.username:
+                    if identity.username_looks_like_email(username):
+                        raise serializers.ValidationError(
+                            {'user': {'username': identity.USERNAME_IS_EMAIL_MESSAGE}})
                     if User.objects.filter(username=username).exists():
                         raise serializers.ValidationError(
                             {'user': {'username': 'A user with this username already exists.'}})

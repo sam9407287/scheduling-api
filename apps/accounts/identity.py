@@ -19,6 +19,15 @@ from django.contrib.auth import get_user_model
 logger = logging.getLogger(__name__)
 
 
+# 自助註冊的帳號，username 就是本人驗證過的 Email。別人替帳號取名（員工表單、帳號管理）時
+# 不能取成 Email 的樣子，否則那個信箱的主人註冊時會撞到帳號唯一而被擋下。
+USERNAME_IS_EMAIL_MESSAGE = 'A username cannot be an email address.'
+
+
+def username_looks_like_email(username) -> bool:
+    return '@' in (username or '')
+
+
 def normalize_email(email) -> str:
     return (email or '').strip().lower()
 

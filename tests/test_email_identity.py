@@ -253,6 +253,67 @@ class TestUnverifiedEditsDropVerification:
         assert employee.user.email_verified is False
 
 
+class TestUsernamesCannotBeSomeonesEmail:
+    """註冊的帳號就是 Email；別人把帳號取成某個 Email，那個信箱的主人會無法註冊。"""
+
+    PAYLOAD = {
+        'employee_id': 'U1', 'position': '照服員', 'contract_type': 'full_time',
+        'pay_type': 'hourly', 'agreed_hours_per_week': 40, 'hire_date': '2020-01-01',
+    }
+
+    def test_employee_form_rejects_an_email_as_username(self, manager_api_client, branch, employee_role):
+        resp = manager_api_client.post(EMPLOYEES, {
+            **self.PAYLOAD, 'branch': branch.pk,
+            'user': {'username': VICTIM, 'password': 'pass12345', 'first_name': '大明'},
+        }, format='json')
+
+        assert resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert 'email address' in str(resp.data['user']['username'])
+        assert not User.objects.filter(username=VICTIM).exists()
+
+    def test_owner_can_still_register_after_the_attempt(self, manager_api_client, branch, employee_role):
+        manager_api_client.post(EMPLOYEES, {
+            **self.PAYLOAD, 'branch': branch.pk,
+            'user': {'username': VICTIM, 'password': 'pass12345', 'email': VICTIM},
+        }, format='json')
+
+        assert _register(APIClient()).status_code == status.HTTP_201_CREATED
+
+    def test_renaming_an_employee_to_an_email_is_rejected(self, manager_api_client, branch):
+        employee = _employee_with_email(branch, email='')
+
+        resp = manager_api_client.patch(
+            f'{EMPLOYEES}{employee.pk}/', {'user': {'username': VICTIM}}, format='json')
+
+        employee.user.refresh_from_db()
+        assert resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert employee.user.username == 'emp-squatter'
+
+    def test_user_management_rejects_it_too(self, manager_api_client, branch):
+        employee = _employee_with_email(branch, email='')
+
+        resp = manager_api_client.patch(
+            f'/api/auth/users/{employee.user.pk}/', {'username': VICTIM}, format='json')
+
+        employee.user.refresh_from_db()
+        assert resp.status_code == status.HTTP_400_BAD_REQUEST
+        assert employee.user.username == 'emp-squatter'
+
+    def test_legacy_email_username_can_still_save_other_fields(self, manager_api_client, branch):
+        employee = _employee_with_email(branch, email='', username='old@example.com')
+
+        via_form = manager_api_client.patch(f'{EMPLOYEES}{employee.pk}/', {
+            'user': {'username': 'old@example.com', 'first_name': '大明'}}, format='json')
+        via_users = manager_api_client.patch(
+            f'/api/auth/users/{employee.user.pk}/',
+            {'username': 'old@example.com', 'last_name': '王'}, format='json')
+
+        employee.user.refresh_from_db()
+        assert via_form.status_code == status.HTTP_200_OK, via_form.data
+        assert via_users.status_code == status.HTTP_200_OK, via_users.data
+        assert (employee.user.first_name, employee.user.last_name) == ('大明', '王')
+
+
 class TestIdentityHelpers:
     def test_release_only_touches_unverified_holders(self):
         verified = User.objects.create_user(

@@ -3,6 +3,7 @@ Account serializers
 """
 from rest_framework import serializers
 from django.contrib.auth import get_user_model
+from . import identity
 from .models import Role
 
 User = get_user_model()
@@ -26,6 +27,13 @@ class UserSerializer(serializers.ModelSerializer):
             'phone', 'is_active', 'is_staff', 'date_joined', 'created_at'
         ]
         read_only_fields = ['id', 'firebase_uid', 'date_joined', 'created_at']
+
+    def validate_username(self, value):
+        # 沒有改動就不檢查：舊資料裡已經長得像 Email 的帳號照樣能存其他欄位。
+        changed = self.instance is None or value != self.instance.username
+        if changed and identity.username_looks_like_email(value):
+            raise serializers.ValidationError(identity.USERNAME_IS_EMAIL_MESSAGE)
+        return value
 
     def validate_email(self, value):
         # Email 是登入識別（Email 登入、Google 登入綁定都靠它），全系統不分大小寫唯一。
