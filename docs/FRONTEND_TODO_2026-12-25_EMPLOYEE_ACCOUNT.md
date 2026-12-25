@@ -14,7 +14,7 @@
 | A | 後端第一階段：帳號／密碼／Email 改選填 | 後端 | **已實作、尚未部署**（分支 `feat/employee-account-optional`，2026-12-25，683 測試通過） |
 | B | 網頁版：員工表單拿掉帳號、密碼，Email 改選填 | 前端 | 等 A 上線 |
 | C | iOS／Android：同 B | 後端這邊一起做 | **已實作、尚未發版**（兩個 repo 的 `feat/employee-account-optional`，2026-12-25），要等 A 上線才能發 |
-| D | 後端第二階段：Email 唯一約束、只認驗證過的 Email | 後端 | 尚未實作，不需要前端配合 |
+| D | 後端第二階段：Email 唯一約束、只認驗證過的 Email | 後端 | **已實作、尚未部署**（另一個分支 `feat/email-verified-identity`，2026-12-25，疊在 A 上面、有 migration），不需要前端配合；說明在那個分支的這份文件 7.2 |
 
 **上線順序不能顛倒：B、C 一定要等 A 部署到正式環境之後才能上線。**
 A 上線前，後端仍然要求 `user.username` 和 `user.password`，前端先拿掉欄位會讓新增員工全部回 400。
