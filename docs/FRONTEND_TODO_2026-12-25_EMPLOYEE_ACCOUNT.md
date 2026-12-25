@@ -13,7 +13,7 @@
 |---|---|---|---|
 | A | 後端第一階段：帳號／密碼／Email 改選填 | 後端 | **已實作、尚未部署**（分支 `feat/employee-account-optional`，2026-12-25，683 測試通過） |
 | B | 網頁版：員工表單拿掉帳號、密碼，Email 改選填 | 前端 | 等 A 上線 |
-| C | iOS／Android：同 B | 後端這邊一起做 | 等 A 上線 |
+| C | iOS／Android：同 B | 後端這邊一起做 | **已實作、尚未發版**（兩個 repo 的 `feat/employee-account-optional`，2026-12-25），要等 A 上線才能發 |
 | D | 後端第二階段：Email 唯一約束、只認驗證過的 Email | 後端 | 尚未實作，不需要前端配合 |
 
 **上線順序不能顛倒：B、C 一定要等 A 部署到正式環境之後才能上線。**
@@ -189,14 +189,23 @@ export interface EmployeeUpdateRequest {
 - 登入頁、註冊頁、Google 登入：這次都不動，錯誤格式也不變。
 - 步驟 D 上線後，註冊時回 409「此 email 已經註冊過」的情況會變少（見 7.2），前端不用配合。
 
-## 6. 手機端（步驟 C，後端這邊一起處理）
+## 6. 手機端（步驟 C）— 2026-12-25 已實作
 
-iOS 和 Android 的員工表單也有帳號、密碼，而且前端自己檢查必填：
+兩個 repo 都開了 `feat/employee-account-optional` 分支（iOS `c4451cc`、Android `1950bd2`），尚未併回、尚未發版。
+**新版 App 要等步驟 A 部署後才能發**；已安裝的舊版 App 在步驟 A 之後照常可用。
 
-- iOS：`SchedulingApp/UI/Employees/EmpFormSheet.swift`（63–66 行的欄位、156–159 行的必填檢查）
-- Android：`app/src/main/java/com/scheduling/app/ui/employees/EmployeesApi.kt`（188–193 行組 payload、216–218 行欄位對照）
+改的內容兩邊一樣，網頁版可以對照：
 
-改法同第 3 節。已安裝的舊版 App 在步驟 A 之後照常可用。
+- 員工表單拿掉「帳號」「密碼」，Email 標成「Email（選填）」，有填才檢查格式。
+- 送出的 `user` 只有 `email`、`first_name`、`last_name`。
+- 員工列表的搜尋不再比對帳號。
+- 姓名是空的時候，備援從帳號改成員工編號（員工列表、詳情、班表、加班、優先順序）。
+
+驗證（本機後端 `feat/employee-account-optional`）：
+
+- Android：模擬器上實際新增一位員工（`POST` 201，後端產生 `emp-…`）、再編輯 Email（`PATCH` 200，帳號沒變），測試資料已刪除。
+- iOS：編譯通過；UI 測試 `test04_AllSections` 通過，新增員工表單截圖確認沒有帳號、密碼欄。
+  **iOS 沒有在模擬器上實際按送出**，只用和 App 完全相同的 JSON 對後端打過新增與編輯（201／200）。
 
 ## 7. 後端計畫
 
