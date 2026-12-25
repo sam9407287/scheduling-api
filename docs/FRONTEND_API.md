@@ -40,7 +40,7 @@ Authorization: Token <drf-token>               # dev/test (from /auth/login/)
 `organization: null`（跟 Google 登入一樣，進系統後走「建立機構」onboarding）。
 兩步：
 
-> 2026-12-25（分支 `feat/email-verified-identity`，尚未部署）：`email_already_registered` 只在這個 email
+> 2026-12-26 起（已上線）：`email_already_registered` 只在這個 email
 > 被**本人驗證過**的帳號持有時才回（Email 註冊的、Google 登入的）。管理者在員工表單或帳號管理填的 email
 > 沒有人驗證過，不算已註冊；本人註冊成功時，那個帳號的 email 會被清空。回應格式不變。
 
@@ -72,7 +72,7 @@ POST /api/auth/register/
 防洗帳號節流（後端固定）：同一 email 60 秒內不得重寄、每小時最多 5 封；同一 IP 每小時 20 封；
 驗證碼只存 hash、單次使用、新碼寄出舊碼即作廢。
 之後用同一個 email 走 Google 登入會**綁到同一個帳號**（不會變成兩個帳號）。
-2026-12-25 起（同上，尚未部署）Google 登入只會綁到 email 驗證過的帳號；email 是別人填的帳號不會被綁，
+2026-12-26 起（已上線）Google 登入只會綁到 email 驗證過的帳號；email 是別人填的帳號不會被綁，
 本人會拿到自己的新帳號。email 在資料庫層不分大小寫唯一（空字串除外）。
 
 ### Google login (Firebase)
@@ -219,6 +219,11 @@ POST /api/employees/employees/
   blank → unchanged; `email` is changed only when the key is present (`""` clears it).
 - Old clients that still send `username` + `password` keep working exactly as before, including
   `400 {"user": {"username": "A user with this username already exists."}}` for a taken account.
+  Since 2026-12-26 a new or changed `user.username` may not contain `@`
+  → `400 {"user": {"username": "A username cannot be an email address."}}` (same rule on
+  `/api/auth/users/`); unchanged legacy usernames still save.
+- Live in production since 2026-12-26. Web handoff with a ready-to-apply patch:
+  `docs/FRONTEND_TODO_2026-12-25_EMPLOYEE_ACCOUNT.md`.
 
 **Deleting an employee** (`DELETE /api/employees/employees/{id}/`)
 replaces the old resign flow: it atomically removes the employee, their

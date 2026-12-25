@@ -1,0 +1,294 @@
+diff --git a/src/lib/scheduleExcelExport.ts b/src/lib/scheduleExcelExport.ts
+index 0cb8417..ecf5ad2 100644
+--- a/src/lib/scheduleExcelExport.ts
++++ b/src/lib/scheduleExcelExport.ts
+@@ -109,7 +109,7 @@ function buildMonthSections(dateFrom: string, dateTo: string): MonthSection[] {
+ 
+ function employeeName(employee: EmployeeListItem) {
+   const fullName = `${employee.user.first_name} ${employee.user.last_name}`.trim()
+-  return employee.user_name || fullName || employee.user.username || employee.employee_id
++  return employee.user_name || fullName || employee.employee_id
+ }
+ 
+ function groupSchedulesByEmployee(
+diff --git a/src/pages/employees/EmployeeDetailPage.tsx b/src/pages/employees/EmployeeDetailPage.tsx
+index 79d68cf..ab6b145 100644
+--- a/src/pages/employees/EmployeeDetailPage.tsx
++++ b/src/pages/employees/EmployeeDetailPage.tsx
+@@ -92,7 +92,7 @@ export default function EmployeeDetailPage() {
+   const allCerts = allCertsData?.results ?? []
+   const employeeCertIds = employee.certifications.map((c) => c.id)
+   const availableCerts = allCerts.filter((c) => !employeeCertIds.includes(c.id))
+-  const displayName = `${employee.user.last_name}${employee.user.first_name}`.trim() || employee.user.username
++  const displayName = `${employee.user.last_name}${employee.user.first_name}`.trim() || employee.employee_id
+   const slots = availabilityQuery.data?.time_slots ?? []
+ 
+   const handleAddContract = async (e: React.FormEvent) => {
+diff --git a/src/pages/employees/EmployeeFormDialog.tsx b/src/pages/employees/EmployeeFormDialog.tsx
+index 473dcf6..15ac175 100644
+--- a/src/pages/employees/EmployeeFormDialog.tsx
++++ b/src/pages/employees/EmployeeFormDialog.tsx
+@@ -17,7 +17,7 @@ interface Props {
+ }
+ 
+ const emptyForm = {
+-  username: '', email: '', password: '', first_name: '', last_name: '',
++  email: '', first_name: '', last_name: '',
+   employee_id: '', organization: '', branch: '', position: '',
+   contract_type: 'full_time' as ContractType,
+   pay_type: 'monthly' as PayType,
+@@ -77,9 +77,7 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, onDeleted }:
+     }
+ 
+     setForm({
+-      username: employee.user.username ?? '',
+       email: employee.user.email ?? '',
+-      password: '',
+       first_name: employee.user.first_name ?? '',
+       last_name: employee.user.last_name ?? '',
+       employee_id: employee.employee_id ?? '',
+@@ -125,16 +123,13 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, onDeleted }:
+ 
+   const handleSubmit = async (e: React.FormEvent) => {
+     e.preventDefault()
+-    const userPayload: any = {
+-      username: form.username,
+-      email: form.email,
+-      first_name: form.first_name,
+-      last_name: form.last_name,
+-    }
+-    if (!isEdit || form.password) userPayload.password = form.password
+-
++    // 員工不登入系統：帳號與密碼由後端處理，前端不送（後端 2026-12-26 起這兩欄選填）
+     const payload: any = {
+-      user: userPayload,
++      user: {
++        email: form.email.trim(),
++        first_name: form.first_name,
++        last_name: form.last_name,
++      },
+       employee_id: form.employee_id,
+       position: form.position,
+       contract_type: form.contract_type,
+@@ -179,7 +174,7 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, onDeleted }:
+         <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+           <DialogHeader>
+             <DialogTitle>{isEdit ? '編輯員工' : '新增員工'}</DialogTitle>
+-          <DialogDescription>{isEdit ? '更新員工基本資料與帳號設定' : '填寫員工基本資料以建立新的員工帳號'}</DialogDescription>
++          <DialogDescription>{isEdit ? '更新員工基本資料' : '填寫員工基本資料以建立新的員工'}</DialogDescription>
+         </DialogHeader>
+ 
+         <form onSubmit={handleSubmit} className="space-y-4">
+@@ -195,18 +190,8 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, onDeleted }:
+           </div>
+ 
+           <div className="space-y-1.5">
+-            <Label>帳號</Label>
+-            <Input value={form.username} onChange={(e) => set('username', e.target.value)} placeholder="使用者帳號" required />
+-          </div>
+-
+-          <div className="space-y-1.5">
+-            <Label>Email</Label>
+-            <Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="email@example.com" required />
+-          </div>
+-
+-          <div className="space-y-1.5">
+-            <Label>密碼</Label>
+-            <Input type="password" value={form.password} onChange={(e) => set('password', e.target.value)} placeholder={isEdit ? '留空則不變更密碼' : '設定密碼'} required={!isEdit} />
++            <Label>Email（選填）</Label>
++            <Input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="email@example.com" />
+           </div>
+ 
+           <div className="grid grid-cols-2 gap-3">
+diff --git a/src/pages/employees/EmployeesPage.tsx b/src/pages/employees/EmployeesPage.tsx
+index c2dae49..c10c3e4 100644
+--- a/src/pages/employees/EmployeesPage.tsx
++++ b/src/pages/employees/EmployeesPage.tsx
+@@ -61,7 +61,7 @@ export default function EmployeesPage() {
+       title: '姓名',
+       sortable: true,
+       render: (row) => {
+-        const name = row.user_name || `${row.user.first_name} ${row.user.last_name}`.trim() || row.user.username
++        const name = row.user_name || `${row.user.first_name} ${row.user.last_name}`.trim() || row.employee_id
+         const avatarColor = AVATAR_COLORS[row.id % AVATAR_COLORS.length]
+         return (
+           <div className="flex items-center gap-2.5">
+@@ -183,7 +183,7 @@ export default function EmployeesPage() {
+             data={employees}
+             loading={isLoading}
+             searchPlaceholder="搜尋員工姓名、編號、Email..."
+-            searchKeys={['user_name', 'user_email', 'user.username', 'employee_id', 'position']}
++            searchKeys={['user_name', 'user_email', 'employee_id', 'position']}
+             emptyMessage="沒有符合條件的員工"
+             mobileScrollHint="左右滑動查看完整員工資料；員工編號會固定在左側"
+             onRowClick={(row) => navigate(`/employees/${row.id}`)}
+diff --git a/src/pages/overtime/OvertimePage.tsx b/src/pages/overtime/OvertimePage.tsx
+index 0b6a55e..b50e289 100644
+--- a/src/pages/overtime/OvertimePage.tsx
++++ b/src/pages/overtime/OvertimePage.tsx
+@@ -23,9 +23,9 @@ function monthRange(month: string) {
+   return { date_from: `${month}-01`, date_to: `${month}-${String(lastDay).padStart(2, '0')}` }
+ }
+ 
+-function employeeName(record: { employee: { user_name: string; user: { first_name: string; last_name: string; username: string } } }) {
++function employeeName(record: { employee: { user_name: string; employee_id: string; user: { first_name: string; last_name: string } } }) {
+   const employee = record.employee
+-  return employee.user_name || `${employee.user.last_name}${employee.user.first_name}` || employee.user.username
++  return employee.user_name || `${employee.user.last_name}${employee.user.first_name}` || employee.employee_id
+ }
+ 
+ export default function OvertimePage() {
+diff --git a/src/pages/schedules/ApprovalScheduleSummaryPage.tsx b/src/pages/schedules/ApprovalScheduleSummaryPage.tsx
+index 9cc8566..dae1f0d 100644
+--- a/src/pages/schedules/ApprovalScheduleSummaryPage.tsx
++++ b/src/pages/schedules/ApprovalScheduleSummaryPage.tsx
+@@ -69,7 +69,7 @@ function addDays(date: Date, amount: number) {
+ function employeeName(employee: EmployeeListItem) {
+   return employee.user_name
+     || `${employee.user.first_name} ${employee.user.last_name}`.trim()
+-    || employee.user.username
++    || employee.employee_id
+ }
+ 
+ function intervalLabel(conflict: ApprovedTimelineConflict) {
+diff --git a/src/pages/schedules/EmployeeMonthScheduleDialog.tsx b/src/pages/schedules/EmployeeMonthScheduleDialog.tsx
+index 3708fc3..b4820a9 100644
+--- a/src/pages/schedules/EmployeeMonthScheduleDialog.tsx
++++ b/src/pages/schedules/EmployeeMonthScheduleDialog.tsx
+@@ -78,7 +78,7 @@ function startOfWeek(date: Date) {
+ function employeeName(employee: EmployeeListItem) {
+   return employee.user_name
+     || `${employee.user.first_name} ${employee.user.last_name}`.trim()
+-    || employee.user.username
++    || employee.employee_id
+ }
+ 
+ function sanitizeFilename(value: string) {
+diff --git a/src/pages/schedules/SchedulesPage.tsx b/src/pages/schedules/SchedulesPage.tsx
+index 5d7847e..41e4ab6 100644
+--- a/src/pages/schedules/SchedulesPage.tsx
++++ b/src/pages/schedules/SchedulesPage.tsx
+@@ -705,7 +705,7 @@ export default function SchedulesPage() {
+   const visibleEmployees = useMemo(() => employees.filter((employee) => matchesEmployeeQuery({
+     employee_id: employee.employee_id,
+     position: employee.position,
+-    names: [employee.user_name, `${employee.user.first_name} ${employee.user.last_name}`, employee.user.username],
++    names: [employee.user_name, `${employee.user.first_name} ${employee.user.last_name}`],
+   }, employeeQuery)), [employeeQuery, employees])
+ 
+   const weekDates = useMemo(() => weekDays.map(fmtDate), [weekDays])
+@@ -1928,10 +1928,10 @@ export default function SchedulesPage() {
+                       <td className="sticky left-0 z-20 bg-background p-3 pr-10 align-top">
+                         <div className="flex items-center gap-2">
+                           <div className="h-7 w-7 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-semibold shrink-0">
+-                            {(e.user_name || e.user.first_name || e.user.username).slice(0, 1)}
++                            {(e.user_name || e.user.first_name || e.employee_id).slice(0, 1)}
+                           </div>
+                           <div>
+-                            <div className="font-medium text-sm">{e.user_name || `${e.user.first_name} ${e.user.last_name}`.trim() || e.user.username}</div>
++                            <div className="font-medium text-sm">{e.user_name || `${e.user.first_name} ${e.user.last_name}`.trim() || e.employee_id}</div>
+                             <div className="text-[11px] text-muted-foreground">{e.employee_id} · {e.position}</div>
+                           </div>
+                         </div>
+@@ -1939,8 +1939,8 @@ export default function SchedulesPage() {
+                           type="button"
+                           className="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground/70 transition hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                           onClick={(event) => openEmployeeMonthSchedule(e, event.currentTarget)}
+-                          title={`查看${e.user_name || e.user.first_name || e.user.username}的月班表`}
+-                          aria-label={`查看${e.user_name || e.user.first_name || e.user.username}的月班表`}
++                          title={`查看${e.user_name || e.user.first_name || e.employee_id}的月班表`}
++                          aria-label={`查看${e.user_name || e.user.first_name || e.employee_id}的月班表`}
+                         >
+                           <CalendarDays className="h-4 w-4" />
+                         </button>
+@@ -2622,7 +2622,7 @@ export default function SchedulesPage() {
+                   <SelectContent>
+                     {employees.map((e) => (
+                       <SelectItem key={e.id} value={String(e.id)}>
+-                        {e.user_name || `${e.user.first_name} ${e.user.last_name}`.trim() || e.user.username}（{e.employee_id}）
++                        {e.user_name || `${e.user.first_name} ${e.user.last_name}`.trim() || e.employee_id}（{e.employee_id}）
+                       </SelectItem>
+                     ))}
+                   </SelectContent>
+diff --git a/src/pages/settings/EmployeePrioritiesPage.tsx b/src/pages/settings/EmployeePrioritiesPage.tsx
+index 1e8e1d5..4b0f163 100644
+--- a/src/pages/settings/EmployeePrioritiesPage.tsx
++++ b/src/pages/settings/EmployeePrioritiesPage.tsx
+@@ -85,7 +85,7 @@ export default function EmployeePrioritiesPage() {
+     if (!emp || editItems.some((x) => x.employee === emp.id)) return
+     setEditItems([...editItems, {
+       id: 0, employee: emp.id,
+-      employee_name: emp.user_name || emp.user.username,
++      employee_name: emp.user_name || emp.employee_id,
+       priority_rank: editItems.length + 1,
+       max_extra_shifts: null,
+     }])
+@@ -231,7 +231,7 @@ export default function EmployeePrioritiesPage() {
+                     .filter((e) => !editItems.some((x) => x.employee === e.id))
+                     .map((e) => (
+                       <SelectItem key={e.id} value={String(e.id)}>
+-                        {e.user_name || e.user.username} · {e.employee_id}
++                        {e.user_name || e.employee_id} · {e.employee_id}
+                       </SelectItem>
+                     ))}
+                 </SelectContent>
+diff --git a/src/pages/settings/ShiftTemplatesPage.tsx b/src/pages/settings/ShiftTemplatesPage.tsx
+index 197ef0d..7f756f6 100644
+--- a/src/pages/settings/ShiftTemplatesPage.tsx
++++ b/src/pages/settings/ShiftTemplatesPage.tsx
+@@ -87,7 +87,7 @@ export default function ShiftTemplatesPage() {
+     const newItem: ShiftEmployeePriority = {
+       id: 0,
+       employee: emp.id,
+-      employee_name: emp.user_name || emp.user.username,
++      employee_name: emp.user_name || emp.employee_id,
+       priority_rank: priorityItems.length + 1,
+       max_extra_shifts: null,
+     }
+@@ -282,7 +282,7 @@ export default function ShiftTemplatesPage() {
+                     .filter((e) => !priorityItems.some((x) => x.employee === e.id))
+                     .map((e) => (
+                       <SelectItem key={e.id} value={String(e.id)}>
+-                        {e.user_name || e.user.username} · {e.employee_id}
++                        {e.user_name || e.employee_id} · {e.employee_id}
+                       </SelectItem>
+                     ))}
+                 </SelectContent>
+diff --git a/src/types/employee.ts b/src/types/employee.ts
+index a2f6002..d6314cd 100644
+--- a/src/types/employee.ts
++++ b/src/types/employee.ts
+@@ -32,6 +32,7 @@ export interface Contract {
+ 
+ export interface EmployeeUser {
+   id: number
++  /** 後端的內部識別（沒填帳號的員工是 `emp-` 開頭的亂碼）。不要顯示、不要拿來搜尋。 */
+   username: string
+   email: string
+   first_name: string
+@@ -84,9 +85,7 @@ export interface EmployeeListItem {
+ 
+ export interface EmployeeCreateRequest {
+   user: {
+-    username: string
+-    email: string
+-    password: string
++    email?: string
+     first_name: string
+     last_name: string
+   }
+@@ -103,11 +102,9 @@ export interface EmployeeCreateRequest {
+ 
+ export interface EmployeeUpdateRequest {
+   user?: {
+-    username: string
+-    email: string
+-    password?: string
+-    first_name: string
+-    last_name: string
++    email?: string
++    first_name?: string
++    last_name?: string
+   }
+   employee_id?: string
+   organization?: number
