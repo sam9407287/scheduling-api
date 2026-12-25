@@ -97,6 +97,10 @@ enter the app. While `organization` is null every org-scoped list is empty.
   "email": "…", "first_name": "…", "last_name": "…", "phone": "", "is_active": true }
 ```
 
+`PATCH /api/auth/users/update_profile/` — `username`, `email`, `organization`, `branch`, `is_active`
+are read-only (sent values are ignored, no error). `username`／`email` became read-only on 2026-12-25:
+email is the login identity and may only change through a verified flow (not built yet).
+
 ---
 
 ## Shared conventions
@@ -190,6 +194,25 @@ Write sensitive / preference fields with PATCH:
 PATCH /api/employees/employees/{id}/
 { "shift_pattern_preference": "alternating", "height_cm": "178.5" }
 ```
+
+**Creating / editing the nested `user` (2026-12-25):** login account, password and email are all
+optional — employees do not log in, so the form should not ask for them.
+```jsonc
+POST /api/employees/employees/
+{ "user": { "first_name": "俊彥", "last_name": "黃", "email": "" },   // email 可省略或空字串
+  "employee_id": "1", "position": "洗車員", "contract_type": "full_time",
+  "pay_type": "hourly", "agreed_hours_per_week": 40, "hire_date": "2008-01-01" }
+```
+- `user.username` omitted / blank → the backend generates an internal id such as `emp-qkzvbnwtxhrj`.
+  The response still carries it in `user.username`: **do not display it, search on it, or parse it.**
+  `?search=` on this endpoint ignores generated ids.
+- `user.password` omitted / blank → the account cannot log in with a password.
+- `user.email` omitted / blank → no email stored. When given it must be unique across the whole
+  system, case-insensitively → `400 {"user": {"email": "A user with this email already exists."}}`.
+- On PUT/PATCH, `user` may carry only the fields being changed: `username` / `password` omitted or
+  blank → unchanged; `email` is changed only when the key is present (`""` clears it).
+- Old clients that still send `username` + `password` keep working exactly as before, including
+  `400 {"user": {"username": "A user with this username already exists."}}` for a taken account.
 
 **Deleting an employee** (`DELETE /api/employees/employees/{id}/`)
 replaces the old resign flow: it atomically removes the employee, their

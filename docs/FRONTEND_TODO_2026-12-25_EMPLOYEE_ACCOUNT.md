@@ -11,14 +11,16 @@
 
 | 步驟 | 內容 | 負責 | 狀態 |
 |---|---|---|---|
-| A | 後端第一階段：帳號／密碼／Email 改選填 | 後端 | **尚未實作** |
+| A | 後端第一階段：帳號／密碼／Email 改選填 | 後端 | **已實作、尚未部署**（分支 `feat/employee-account-optional`，2026-12-25，683 測試通過） |
 | B | 網頁版：員工表單拿掉帳號、密碼，Email 改選填 | 前端 | 等 A 上線 |
 | C | iOS／Android：同 B | 後端這邊一起做 | 等 A 上線 |
 | D | 後端第二階段：Email 唯一約束、只認驗證過的 Email | 後端 | 尚未實作，不需要前端配合 |
 
 **上線順序不能顛倒：B、C 一定要等 A 部署到正式環境之後才能上線。**
 A 上線前，後端仍然要求 `user.username` 和 `user.password`，前端先拿掉欄位會讓新增員工全部回 400。
-前端可以先開發，本機測試請用後端含步驟 A 的分支（分支名稱會補在上表）。
+前端可以先開發，本機測試請用後端的 `feat/employee-account-optional` 分支
+（`git fetch origin && git checkout feat/employee-account-optional`，不需要跑 migration）。
+A 部署到正式環境後會把上表改成「已部署」並通知。
 
 ## 1. 問題整理
 
@@ -68,10 +70,13 @@ A 上線前，後端仍然要求 `user.username` 和 `user.password`，前端先
 
 ### 2.3 回應格式不變，但 `user.username` 不要再拿來顯示
 
-回應裡的 `user` 仍然有 `username`。自動產生的值長得像 `emp-3f9a1c0b7d2e`，是內部識別：
+回應裡的 `user` 仍然有 `username`。自動產生的值長得像 `emp-qkzvbnwtxhrj`
+（`emp-` 加 12 個小寫英文子音，沒有數字），是內部識別：
 
 - 不要顯示給使用者，不要拿來搜尋。
 - 不要解析它的格式（前綴之後可能會改）。
+
+後端 `GET /api/employees/employees/?search=` 已經會略過自動產生的識別。
 
 ### 2.4 會收到的錯誤（格式不變，仍是英文）
 
@@ -128,16 +133,23 @@ export interface EmployeeUpdateRequest {
 }
 ```
 
-`EmployeeUser.username` 保留（回應裡還有），但見 3.3。
+`EmployeeUser.username` 保留（回應裡還有），但見 3.3、3.4。
 
-### 3.3 建議改：不要把 `user.username` 當姓名的備援
+### 3.3 必改：前端自己的搜尋不要比對 `user.username`
+
+這兩處是在瀏覽器裡搜尋，會把內部識別一起比對。使用者打英文字母搜尋時，會誤中一堆不相干的員工：
+
+- `src/pages/employees/EmployeesPage.tsx:186`：`searchKeys` 移除 `'user.username'`
+- `src/pages/schedules/SchedulesPage.tsx:708`：`names` 陣列移除 `employee.user.username`
+
+### 3.4 建議改：不要把 `user.username` 當姓名的備援
 
 下面這些地方在姓名是空的時候會退回顯示 `user.username`。新增的員工姓名必填，所以平常不會發生，
 但舊資料如果姓名是空的，之後可能會顯示出 `emp-…`。建議把最後一個備援改成 `employee_id`：
 
-- `src/pages/employees/EmployeesPage.tsx:64`，以及 186 行的 `searchKeys` 移除 `'user.username'`
+- `src/pages/employees/EmployeesPage.tsx:64`
 - `src/pages/employees/EmployeeDetailPage.tsx:95`
-- `src/pages/schedules/SchedulesPage.tsx:708, 1931, 1934, 1942, 1943, 2625`
+- `src/pages/schedules/SchedulesPage.tsx:1931, 1934, 1942, 1943, 2625`
 - `src/pages/schedules/EmployeeMonthScheduleDialog.tsx:81`
 - `src/pages/schedules/ApprovalScheduleSummaryPage.tsx:72`
 - `src/pages/settings/ShiftTemplatesPage.tsx:90, 285`
@@ -147,13 +159,13 @@ export interface EmployeeUpdateRequest {
 
 `TopNav.tsx`、`useAuth.ts`、`DashboardPage.tsx`、`LeavesPage.tsx` 用的是登入者自己的 `username`，不用改。
 
-### 3.4 可選：把欄位錯誤顯示在欄位下方
+### 3.5 可選：把欄位錯誤顯示在欄位下方
 
 現在所有錯誤都只跳 toast，內容是 `user: email: A user with this email already exists.`，
 使用者看不出是哪一欄。建議在 `EmployeeFormDialog` 攔下 400，把 `user.email`、`employee_id`、`hire_date`
 的訊息顯示在對應輸入框下方。iOS／Android 已經是這樣做。這項不擋上線。
 
-### 3.5 可選：`scripts/smoke-frontend.mjs` 加一條標記
+### 3.6 可選：`scripts/smoke-frontend.mjs` 加一條標記
 
 ```js
 ['員工表單不送帳號密碼', !employeeForm.includes("set('username'") && !employeeForm.includes("set('password'")],
@@ -169,7 +181,7 @@ export interface EmployeeUpdateRequest {
 4. 用另一個機構的管理者，新增員工編號同樣是 `1` 的員工 ⇒ 成功。
 5. 編輯剛建立的員工，改姓名和 Email ⇒ 成功；把 Email 清空再儲存 ⇒ 成功。
 6. 編輯一位**以前建立**（有帳號密碼）的員工，只改職位 ⇒ 成功，且他原本的帳號沒有被改掉。
-7. 員工列表、排班表、Excel 匯出都看不到 `emp-` 開頭的字串。
+7. 員工列表、排班表、Excel 匯出都看不到 `emp-` 開頭的字串；在員工列表和排班表的搜尋框打 `emp` 找不到任何人。
 8. `npm run smoke` 通過。
 
 ## 5. 前端不用改的
@@ -191,18 +203,31 @@ iOS 和 Android 的員工表單也有帳號、密碼，而且前端自己檢查�
 從 `fix/employee-natural-order` 的 `d4873c2` 開新分支。**`d4873c2`（11/30 的機構隔離修正）目前還沒有併進 `main`**，
 待辦清單記錄的生產版本是 `485bb24`，所以這個修正看起來也還沒部署；步驟 A 部署時會一起帶上去，部署前要先確認。
 
-### 7.1 步驟 A（向下相容，不需要 migration）
+### 7.1 步驟 A（向下相容，不需要 migration）— 2026-12-25 已實作
+
+分支 `feat/employee-account-optional`，尚未部署、尚未併回 `main`。
 
 1. `apps/employees/serializers.py`
-   - 新增：`user.username` 沒帶 ⇒ 產生 `emp-` 加 12 碼隨機十六進位；`user.password` 沒帶 ⇒ `set_unusable_password()`；
-     `user.email` 沒帶 ⇒ 空字串。
-   - 編輯：`user` 有帶但沒有 `username` 時不再回 400，視為不變。
+   - 新增：`user.username` 沒帶 ⇒ `generate_internal_username()` 產生 `emp-` 加 12 個小寫子音
+     （不含數字，用員工編號搜尋時才不會誤中）；`user.password` 沒帶 ⇒ `set_unusable_password()`；
+     `user.email` 沒帶 ⇒ 空字串。空字串、純空白都視為沒帶。
+   - 編輯：`user` 有帶但沒有 `username` 時不再回 400，視為不變；Email 有帶才改。
    - Email 重複檢查改成不分大小寫（`email__iexact`），和註冊流程一致。
-2. `apps/accounts/serializers.py`
+   - 帳號、Email 只有在「真的改了」才檢查重複，舊資料已有的重複不會讓整筆存不了。
+2. `apps/employees/views.py`：`?search=` 略過自動產生的識別。
+3. `apps/accounts/serializers.py`
    - `UserProfileSerializer`：`email`、`username` 加進 `read_only_fields`。
    - `UserSerializer`（`/api/auth/users/`，管理者用）：補上 Email 不分大小寫的唯一檢查。
-3. 測試：新增 `tests/test_employee_account_optional.py`；`tests/test_org_isolation_audit.py` 補「改個人資料不能改 Email」。
-4. 文件：更新 `docs/FRONTEND_API.md` 的員工段落。
+4. 測試：`tests/test_employee_account_optional.py`（21 個）。已確認這些測試在修改前有 16 個會失敗。
+5. 文件：`docs/FRONTEND_API.md` 的 §2 與 `update_profile` 說明已更新。
+
+沒有處理的：
+
+- 出勤、班表的 `?search=`（`search_fields` 含 `employee__user__username`）仍會比對內部識別。
+  網頁和 App 目前都沒有用到這兩個搜尋，先不動。
+- 管理者仍可透過 `/api/auth/users/{id}/` 或員工表單，把自己機構帳號的 Email 設成「還沒有人註冊」的別人信箱，
+  對方之後用 Google 登入會被綁進來。這要等步驟 D。
+- 有分店的管理者新增員工時沒選分店，建立會成功但之後在列表看不到（列表依分店過濾）。這是原本就有的行為。
 
 ### 7.2 步驟 D（需要 migration，不需要前端配合）
 

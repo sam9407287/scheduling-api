@@ -27,6 +27,19 @@ class UserSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'firebase_uid', 'date_joined', 'created_at']
 
+    def validate_email(self, value):
+        # Email 是登入識別（Email 登入、Google 登入綁定都靠它），全系統不分大小寫唯一。
+        # 沒有改動就不檢查，舊資料才不會因為既有的重複而整筆無法儲存。
+        value = (value or '').strip()
+        current = (self.instance.email or '') if self.instance else ''
+        if value and value.lower() != current.lower():
+            taken = User.objects.filter(email__iexact=value)
+            if self.instance:
+                taken = taken.exclude(pk=self.instance.pk)
+            if taken.exists():
+                raise serializers.ValidationError('A user with this email already exists.')
+        return value
+
 
 class UserProfileSerializer(serializers.ModelSerializer):
     """Simplified user profile for current user"""
@@ -51,7 +64,11 @@ class UserProfileSerializer(serializers.ModelSerializer):
         # 機構只會在「建立機構」時綁定（OrganizationViewSet.create），
         # 之後要調整由該機構的管理者從 /auth/users/{id}/ 處理。
         # （2026-11-30 前 organization 可寫，任何登入的帳號都能把自己加進任意機構。）
-        read_only_fields = ['id', 'organization', 'branch', 'is_active']
+        #
+        # 2026-12-25：username／email 也不能自己改。Email 是登入識別，Google 登入會用它
+        # 自動綁定既有帳號；這裡原本不檢查重複也不驗證，把 Email 改成別人的信箱，
+        # 對方之後用 Google 登入就會被綁進這個帳號。要開放修改得先做驗證碼流程。
+        read_only_fields = ['id', 'username', 'email', 'organization', 'branch', 'is_active']
 
     def get_employee_pk(self, obj):
         profile = getattr(obj, 'employee_profile', None)

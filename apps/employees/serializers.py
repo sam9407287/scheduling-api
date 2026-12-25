@@ -2,6 +2,7 @@
 Employee serializers
 """
 import datetime
+import secrets
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
@@ -17,6 +18,29 @@ User = get_user_model()
 
 # 早於這天的到職日一律視為輸入錯誤（多半是把民國年打進西元年欄位）。
 MIN_HIRE_DATE = datetime.date(1950, 1, 1)
+
+# 沒帶登入帳號時自動產生的內部識別（2026-12-25）。用戶端不該顯示、搜尋或解析它。
+GENERATED_USERNAME_PREFIX = 'emp-'
+# 只用子音：沒有數字，所以用員工編號搜尋時不會誤中；沒有母音，所以不會剛好拼出單字。
+_GENERATED_USERNAME_ALPHABET = 'bcdfghjkmnpqrstvwxz'
+_GENERATED_USERNAME_LENGTH = 12
+
+
+def generate_internal_username() -> str:
+    """員工不登入，管理者不用替他想帳號：產生一個全系統唯一的內部識別。"""
+    while True:
+        suffix = ''.join(
+            secrets.choice(_GENERATED_USERNAME_ALPHABET)
+            for _ in range(_GENERATED_USERNAME_LENGTH)
+        )
+        candidate = f'{GENERATED_USERNAME_PREFIX}{suffix}'
+        if not User.objects.filter(username=candidate).exists():
+            return candidate
+
+
+def _clean_text(value) -> str:
+    """`user` 是自由格式的 dict，欄位可能是 None／數字；一律轉成去頭尾空白的字串。"""
+    return '' if value is None else str(value).strip()
 
 
 class EmployeeDataConsentSerializer(serializers.ModelSerializer):
@@ -124,24 +148,38 @@ class EmployeeSerializer(serializers.ModelSerializer):
             })
 
         if user_data:
-            username = user_data.get('username')
-            password = user_data.get('password')
-            email = user_data.get('email')
+            # 2026-12-25：帳號、密碼、Email 都是選填。員工目前不登入系統，
+            # 不該逼管理者替他想一組全系統唯一的帳號、密碼和 Email。
+            #   新增：沒帶帳號 ⇒ create() 產生內部識別；沒帶密碼 ⇒ 不可用密碼登入。
+            #   編輯：沒帶（或空白）的帳號／密碼 ⇒ 不變；Email 有帶才改，空字串＝清掉。
+            user_data = dict(user_data)
+            current = self.instance.user if self.instance else None
 
-            if not username:
-                raise serializers.ValidationError({'user': {'username': 'This field is required.'}})
-            if not self.instance and not password:
-                raise serializers.ValidationError({'user': {'password': 'This field is required.'}})
+            username = _clean_text(user_data.pop('username', None))
+            if username:
+                user_data['username'] = username
+                if current is None or username != current.username:
+                    if User.objects.filter(username=username).exists():
+                        raise serializers.ValidationError(
+                            {'user': {'username': 'A user with this username already exists.'}})
 
-            username_qs = User.objects.filter(username=username)
-            email_qs = User.objects.filter(email=email) if email else User.objects.none()
-            if self.instance:
-                username_qs = username_qs.exclude(pk=self.instance.user_id)
-                email_qs = email_qs.exclude(pk=self.instance.user_id)
-            if username_qs.exists():
-                raise serializers.ValidationError({'user': {'username': 'A user with this username already exists.'}})
-            if email and email_qs.exists():
-                raise serializers.ValidationError({'user': {'email': 'A user with this email already exists.'}})
+            if not user_data.get('password'):
+                user_data.pop('password', None)
+
+            if 'email' in user_data:
+                email = _clean_text(user_data['email'])
+                user_data['email'] = email
+                # 沒有改動就不檢查，舊資料才不會因為既有的重複而整筆無法儲存。
+                changed = current is None or email.lower() != (current.email or '').lower()
+                if email and changed:
+                    email_qs = User.objects.filter(email__iexact=email)
+                    if current is not None:
+                        email_qs = email_qs.exclude(pk=current.pk)
+                    if email_qs.exists():
+                        raise serializers.ValidationError(
+                            {'user': {'email': 'A user with this email already exists.'}})
+
+            attrs['user'] = user_data
 
         if not self.instance and not attrs.get('organization'):
             # 新增時沒指定機構 → 用操作者自己的機構（管理者只有一間機構）。
@@ -191,10 +229,10 @@ class EmployeeSerializer(serializers.ModelSerializer):
             if user_id:
                 user = User.objects.get(pk=user_id)
             else:
-                password = user_data.pop('password')
+                password = user_data.pop('password', None)
                 role = Role.objects.filter(name='employee').first()
                 user = User(
-                    username=user_data.get('username'),
+                    username=user_data.get('username') or generate_internal_username(),
                     email=user_data.get('email', ''),
                     first_name=user_data.get('first_name', ''),
                     last_name=user_data.get('last_name', ''),
@@ -203,7 +241,10 @@ class EmployeeSerializer(serializers.ModelSerializer):
                     role=role,
                     is_active=True,
                 )
-                user.set_password(password)
+                if password:
+                    user.set_password(password)
+                else:
+                    user.set_unusable_password()
                 user.save()
 
             employee = Employee.objects.create(user=user, **validated_data)

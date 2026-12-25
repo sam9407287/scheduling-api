@@ -21,6 +21,7 @@ from .serializers import (
     EmployeeTimeSlotSerializer,
     EmployeeDataConsentSerializer,
     EmployeeTagSerializer,
+    GENERATED_USERNAME_PREFIX,
 )
 from apps.accounts.permissions import (
     IsManager, IsSupervisor, OwnOrgWriteMixin, check_same_org, scope_to_user_org,
@@ -115,9 +116,14 @@ class EmployeeViewSet(OwnOrgWriteMixin, viewsets.ModelViewSet):
         # Search
         search = self.request.query_params.get('search')
         if search:
+            # 自動產生的內部識別（emp-…）不是使用者輸入的帳號，不拿來比對。
+            typed_username = (
+                Q(user__username__icontains=search)
+                & ~Q(user__username__startswith=GENERATED_USERNAME_PREFIX)
+            )
             queryset = queryset.filter(
                 Q(employee_id__icontains=search) |
-                Q(user__username__icontains=search) |
+                typed_username |
                 Q(user__email__icontains=search) |
                 Q(user__first_name__icontains=search) |
                 Q(user__last_name__icontains=search)
